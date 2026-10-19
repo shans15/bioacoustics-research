@@ -1,0 +1,39 @@
+# Evaluation config — consumed by src/dis/eval/run_eval.py.
+# Every encoder's embeddings go through the same code with this config.
+
+knn:
+  k: 20                       # neighbours for kNN novelty distance
+
+novelty:
+  scores: [knn_distance, max_softmax]   # later: mahalanobis, relative_mahalanobis (out of scope now)
+  near_class: offshore_killer_whale     # mirrors data.yaml hidden_classes.near
+  far_class: unknown_biological         # mirrors data.yaml hidden_classes.far
+
+hdbscan:
+  min_cluster_size: 25
+  min_samples: 10
+  metric: euclidean
+  top_novelty_frac: 0.1       # fraction of most-novel test windows fed to clustering
+
+probe:
+  type: logistic              # linear probe
+  max_iter: 1000
+  C: 1.0
+
+# Baselines get per-deployment mean subtraction as their site correction.
+site_correction:
+  per_deployment_mean_subtraction: true
+
+metrics:
+  - novelty_auroc_near
+  - novelty_auroc_far
+  - fpr_at_95tpr
+  - cluster_purity
+  - heldout_provider_f1
+  - provider_leakage
+  - species_from_site
+  - discovery_curve
+
+report:
+  results_dir: results
+  summary_md: results/summary.md

@@ -1,0 +1,8 @@
+# TinyCNN encoder — small model for fast local/debug runs.
+name: tinycnn
+in_channels: 1
+channels: [32, 64, 128]      # conv stack widths
+kernel_size: 3
+pool: avg                    # global pool before embedding
+embedding_dim: 256           # h; for bio/site this is split in two
+dropout: 0.1

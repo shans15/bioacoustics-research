@@ -1,0 +1,13 @@
+data/
+outputs/
+.venv/
+__pycache__/
+*.npy
+*.npz
+*.parquet
+.ipynb_checkpoints
+# but keep placeholder dirs tracked
+!**/.gitkeep
+*.egg-info/
+.pytest_cache/
+.ruff_cache/

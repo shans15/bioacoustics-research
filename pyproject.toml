@@ -1,0 +1,73 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dis"
+version = "0.1.0"
+description = "Disentangled SSL for marine novelty detection (FAU DIS)"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "FAU DIS" }]
+
+dependencies = [
+    # core
+    "numpy",
+    "pandas",
+    "pyarrow",
+    "pyyaml",
+    "tqdm",
+    "scipy",
+    # audio
+    "soundfile",
+    "librosa",
+    "torchaudio",
+    # ml
+    "torch",
+    "timm",
+    "scikit-learn",
+    "hdbscan",
+    "umap-learn",
+    # cloud
+    "google-cloud-storage",
+    # viz
+    "matplotlib",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "ruff",
+    "jupyter",
+]
+# Perch 2.0 deps. Do NOT guess the loading code — see src/dis/models/perch.py
+# and follow the current Perch / perch-hoplite README.
+perch = [
+    # placeholder — pin per the Perch / perch-hoplite install instructions
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "B", "D"]
+ignore = ["D100", "D104"]  # missing docstring in public module / package
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "stage1: stage 1 (explore) contracts",
+    "stage2: stage 2 (windows) contracts",
+    "stage3: stage 3 (perch baseline) contracts",
+    "stage4: stage 4 (supervised) contracts",
+    "stage5: stage 5 (simclr) contracts",
+    "stage6: stage 6 (validate) contracts",
+    "stage7: stage 7 (bio/site) contracts",
+]

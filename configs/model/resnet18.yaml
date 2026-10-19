@@ -1,0 +1,7 @@
+# ResNet18 encoder (via timm) — main model for GPU runs.
+name: resnet18
+timm_model: resnet18
+pretrained: false
+in_channels: 1               # single-channel spectrogram
+embedding_dim: 512           # h; for bio/site this is split in two
+dropout: 0.0

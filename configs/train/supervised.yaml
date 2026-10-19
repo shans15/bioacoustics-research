@@ -1,0 +1,24 @@
+# Stage 4 — supervised sanity-check encoder.
+defaults:
+  model: configs/model/resnet18.yaml
+  features: configs/features.yaml
+
+seed: 0
+epochs: 30
+batch_size: 128
+optimizer: adamw
+lr: 3.0e-4
+weight_decay: 1.0e-4
+scheduler: cosine
+warmup_epochs: 2
+amp: true
+
+num_workers: 4
+val_every: 1
+
+augment:
+  # Mild augmentation for the supervised baseline. NO pitch shift (section 10).
+  time_crop: true
+  gain_db: 6.0
+  specaugment_time_masks: 2
+  specaugment_freq_masks: 1

@@ -1,0 +1,53 @@
+# Stage 7 — disentangled two-head encoder (h_bio / h_site).
+# Core idea (CLAUDE.md section 1): one shared encoder, output split into two
+# embeddings, each trained with a different contrastive positive-pair rule.
+defaults:
+  model: configs/model/resnet18.yaml
+  features: configs/features.yaml
+
+seed: 0
+epochs: 150
+batch_size: 256
+optimizer: adamw
+lr: 1.0e-3
+weight_decay: 1.0e-6
+scheduler: cosine
+warmup_epochs: 5
+amp: true
+
+num_workers: 8
+knn_monitor_every: 5
+
+# Split of the shared embedding h into the two heads. Must sum to the encoder's
+# embedding_dim (e.g. 512 = 256 + 256).
+split:
+  bio_dim: 256
+  site_dim: 256
+
+projector:
+  hidden_dim: 512
+  out_dim: 128
+
+heads:
+  bio:
+    # Positive pair: same event, two INDEPENDENT channel augmentations.
+    temperature: 0.2
+    loss_weight: 1.0
+  site:
+    # Positive pair: two DIFFERENT events sharing a channel (same deployment, or
+    # same synthetic EQ+noise applied to both).
+    temperature: 0.2
+    loss_weight: 1.0
+
+decorrelation:
+  # Optional cross-covariance penalty between h_bio and h_site.
+  enabled: false
+  weight: 0.01
+
+augment:
+  time_crop: true
+  gain_db: 12.0
+  random_eq: true
+  foreign_noise_mix: true
+  specaugment_time_masks: 2
+  specaugment_freq_masks: 1

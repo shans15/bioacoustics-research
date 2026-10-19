@@ -1,0 +1,29 @@
+# Feature extraction config (stage 2 cache_features; our models' spectrograms).
+# Perch computes its own spectrogram from 32 kHz waveform — these settings are
+# for OUR models only.
+
+sample_rate: 32000          # mono float32; 5 s window = 160000 samples
+window_length_s: 5.0
+n_samples: 160000
+
+spectrogram:
+  kind: log_mel            # log_mel | linear | pcen
+  n_fft: 1024
+  hop_length: 320          # ~10 ms at 32 kHz -> ~500 frames over 5 s
+  n_mels: 128              # used when kind=log_mel
+  n_linear: 513            # used when kind=linear (= n_fft//2 + 1)
+  f_min: 0
+  f_max: 8000              # MUST equal data.yaml bandwidth.shared_lowpass_hz (currently 8000)
+
+pcen:
+  # Only used when spectrogram.kind == pcen.
+  time_constant: 0.4
+  alpha: 0.98
+  delta: 2.0
+  r: 0.5
+  eps: 1.0e-6
+
+cache:
+  shard_size: 2048         # windows per .npz shard
+  waveforms_dir: features/waveforms
+  spectrograms_dir: features/spectrograms

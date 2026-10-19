@@ -1,0 +1,149 @@
+# Stage 1/2 data config — GROUNDED in the real Annotations.csv (207,574 rows) and a
+# per-provider sample-rate probe (2026-10-04). Values marked TODO/REVIEW are genuine
+# stage-1 judgment calls the owner should confirm (CLAUDE.md section 9).
+
+# --- GCS source (anonymous access only; no credentials in the repo) ---
+gcs:
+  bucket: noaa-passive-bioacoustic
+  prefix: dclde/2027/dclde_2027_killer_whales/
+  anonymous: true
+
+# --- Dataset identity ---
+dataset:
+  name: dclde_2027_killer_whales
+  doi: 10.25921/15ey-mh50
+
+# --- Providers (value of the annotation `Provider` column -> bucket folder) ---
+# Counts are annotation rows. Sample rate probed from the smallest file per folder.
+#   DFO_CRP        -> dfo_crp    158874 rows  flac   16 kHz  (Nyquist  8 kHz)  LOW-BAND
+#   JASCO_VFPA     -> vfpa        12517 rows  wav    64 kHz  (        32 kHz)
+#   DFO_WDLP       -> dfo_wdlp    10408 rows  wav   192 kHz  (        96 kHz)
+#   UAF_NGOS       -> uaf         10113 rows  wav    24 kHz  (        12 kHz)
+#   SIMRES         -> simres       4018 rows  flac  128 kHz  (        64 kHz)
+#   SIO            -> scripps      2795 rows  wav   200 kHz  (       100 kHz)
+#   ONC            -> onc          2706 rows  wav    64 kHz  (        32 kHz)
+#   OrcaSound      -> orcasound    2398 rows  wav    20 kHz  (        10 kHz)  LOW-BAND
+#   JASCO_VFPA_ONC -> vfpa/onc     2078 rows  wav    64 kHz  (        32 kHz)
+#   SMRUConsulting -> smru         1667 rows  wav   250 kHz  (       125 kHz)
+# NOTE: rate above is from ONE probed file/provider. The descriptor reports RANGES for
+# some providers (OrcaSound 20-48 kHz, DFO_WDLP 192-256 kHz, SIO/UAF vary), so `orig_sr`
+# MUST be read from each file's header during feature caching, not hardcoded per provider.
+providers:
+  - DFO_CRP
+  - DFO_WDLP
+  - JASCO_VFPA
+  - JASCO_VFPA_ONC
+  - ONC
+  - OrcaSound
+  - SIMRES
+  - SIO
+  - SMRUConsulting
+  - UAF_NGOS
+
+# --- Classes ---
+# Resolved label = ClassSpecies, with killer-whale Ecotype appended when present.
+# Code meanings CONFIRMED from the dataset's own data dictionary
+# (data/meta/DFOCRP_*_DatasetDescription.pdf) and the Nature data descriptor:
+#   HW     = humpback whale
+#   KW     = killer whale (ecotype in Ecotype column; only KW rows have one)
+#   AB     = abiotic (non-biological: vessel/water noise, mooring, etc.)
+#   UndBio = undetermined biological (biological source, species not identified)
+#   Ecotypes: NRKW = Northern Resident, SRKW = Southern Resident,
+#             TKW  = Transient/Bigg's, OKW = Offshore,
+#             SAR  = Southern Alaska Resident (5th NE-Pacific ecotype; UAF-only)
+# Real distribution:
+#   HW 124977 | KW 59107 (SRKW 20908, TKW 12707, NRKW 8266, SAR 8078, OKW 2698, +6450 bare KW)
+#   UndBio 11821 | AB 11669
+# Mapping to CLAUDE.md's class list:
+#   resident = NRKW + SRKW | biggs_transient = TKW | offshore = OKW
+#   humpback = HW | unknown_bio = UndBio | abiotic/ship = AB
+# NOTE: the spec lists Pacific white-sided dolphin (PWSD) as a class, but the collated
+# Annotations.csv has no PWSD label — it exists only in per-provider raw schemes.
+classes:
+  - HW                 # humpback
+  - KW_NRKW            # resident (northern)
+  - KW_SRKW            # resident (southern)
+  - KW_TKW             # Bigg's / transient
+  - KW_OKW             # offshore
+  - KW_SAR             # Southern Alaska Resident KW (UAF-only)
+  - KW                 # killer whale, ecotype not given
+  - UndBio             # undetermined biological
+  - AB                 # abiotic (e.g. ship noise / non-biological)
+
+# --- Stage-2 label decisions (2026-10-17) ---
+# KW (bare, ecotype-not-given, 6450 rows): TRAIN as a generic killer-whale positive
+#   (NOT its own ecotype, NOT hidden). It has no ecotype so it cannot supervise ecotype
+#   boundaries, but it enriches the general "killer-whale" region of the embedding and
+#   sharpens novelty detection. Keep its label as `KW`; do not assign it an ecotype.
+# KW_SAR (8078 rows): UNTRAINABLE BY CONSEQUENCE — it is 100% UAF_NGOS (the held-out
+#   provider), so it never enters training. It surfaces only in val/test as an extra
+#   unseen known-ecotype signal. It is NOT a hidden novelty class; do not flag it.
+
+# Classes hidden from training entirely (novelty-detection targets).
+# near = acoustically close to a seen KW ecotype; far = distinct. Mirrors eval.yaml.
+hidden_classes:
+  near: KW_OKW         # offshore killer whale (2698 rows)
+  far: UndBio          # undetermined biological (11821 rows)
+
+# --- Held-out provider (unseen site; never in training) ---
+# UAF_NGOS: geographically distinct (Alaska), its own 24 kHz recorder, and it carries
+# SEEN classes (TKW 1212, SAR 8078) so held-out-provider species-F1 is measurable.
+# Caveat: UAF also holds 823 OKW rows — fine, OKW is hidden anyway.
+heldout_provider: UAF_NGOS
+
+# --- Strong vs weak providers (background may be sampled ONLY from strong ones) ---
+# RESOLVED from the Nature data descriptor's per-provider annotation methods
+# (fetched 2026-10-04). Only SIMRES is EXHAUSTIVE/continuous (manual Raven Pro, all
+# vocalizations annotated with confidence ratings) -> the one safe source of true
+# `background`. Every other provider is detector-driven (PAMGuard whistle/moan, Triton
+# clicks) or only partially annotated, so undetected calls lurk in the unlabeled gaps
+# -> WEAK for background (CLAUDE.md section 10).
+strong_providers:
+  - SIMRES
+weak_providers:                       # detector-based / partial -> unlabeled time may contain calls
+  - DFO_CRP
+  - DFO_WDLP
+  - JASCO_VFPA
+  - JASCO_VFPA_ONC
+  - ONC
+  - OrcaSound
+  - SIO
+  - SMRUConsulting
+  - UAF_NGOS
+# KNOWN LIMITATION: background then comes from one 64 kHz site (SIMRES/Tekteksen), so
+# little site diversity. If too thin, cautiously add pulsed-complete regions of
+# SMRU/SIO (both "complete" for pulsed calls per the descriptor).
+
+# --- Shared bandwidth (CLAUDE.md section 10) — THE key stage-1 tradeoff ---
+# The shared low-pass must be <= the LOWEST kept provider's Nyquist, so bandwidth
+# itself can't leak recorder identity into h_bio. The lowest is DFO_CRP at 16 kHz
+# => 8 kHz usable. DFO_CRP is also 76% of all annotations (most of the humpbacks).
+#
+# DECIDED (2026-10-04) — Option A: keep ALL providers, shared_lowpass_hz = 8000.
+#   Rationale: KW/HW calls live mostly < 8 kHz, so the main signal is kept while the
+#   full, balanced dataset is retained. Revisit 12 kHz (dropping DFO_CRP + OrcaSound)
+#   only if the 8 kHz band proves too narrow.
+# Keep features.yaml f_max in sync with shared_lowpass_hz.
+bandwidth:
+  shared_lowpass_hz: 8000             # Option A (keep all providers)
+  target_sr: 32000                    # Perch expects 32 kHz input; our models resample to this too
+
+# --- Windowing ---
+window:
+  length_s: 5.0
+  background_per_strong_provider: 2000   # placeholder cap; only applies once strong_providers set
+
+# --- Download selection (stage-2 decisions, 2026-10-17) ---
+select:
+  max_files_per_provider: null           # null = no cap
+  # DECISION — keep boxes with missing LowFreqHz/HighFreqHz (OrcaSound's 2398 rows).
+  # Frequency bounds aren't needed to cut time-windows: merge is on time, the low-pass
+  # is global, and OrcaSound (20 kHz recorder, SRKW/AB) carries nothing above 8 kHz.
+  keep_missing_freq_bounds: true
+  # DECISION — balance the dominant humpback class so it can't one-side the model.
+  # HW is ~60% of all windows (~65k of ~113k); uncapped it drowns the rare KW ecotypes
+  # in every batch. Cap HW only; keep all other classes whole. Applied AFTER windowing
+  # as a random subsample at `seed`.
+  per_class_cap:
+    HW: 25000                            # ~2.6x the next-largest class; tune if needed
+  seed: 0
