@@ -100,3 +100,30 @@ def test_bandwidth_removes_high_frequency_energy():
     high = np.sin(2 * np.pi * 15000 * t).astype(np.float32)  # 15 kHz tone
     out = bandwidth.lowpass(high, sr, cutoff_hz=12000)
     assert np.mean(out**2) < 0.1 * np.mean(high**2)
+
+
+def test_bandwidth_preserves_passband_energy():
+    """A tone well below the cutoff passes through largely intact."""
+    sr = 32000
+    t = np.arange(sr * 5) / sr
+    low = np.sin(2 * np.pi * 1000 * t).astype(np.float32)  # 1 kHz tone
+    out = bandwidth.lowpass(low, sr, cutoff_hz=12000)
+    assert np.mean(out**2) > 0.8 * np.mean(low**2)
+
+
+def test_bandwidth_preserves_shape_and_dtype():
+    """Output is same shape, float32, and finite."""
+    sr = 32000
+    wav = np.random.default_rng(0).standard_normal(sr * 5).astype(np.float32)
+    out = bandwidth.lowpass(wav, sr, cutoff_hz=8000)
+    assert out.shape == wav.shape
+    assert out.dtype == np.float32
+    assert np.isfinite(out).all()
+
+
+def test_bandwidth_passthrough_at_or_above_nyquist():
+    """A cutoff at/above Nyquist cannot low-pass -> return the signal unchanged."""
+    sr = 32000
+    wav = np.random.default_rng(1).standard_normal(sr).astype(np.float32)
+    out = bandwidth.lowpass(wav, sr, cutoff_hz=16000)  # Nyquist = 16000
+    assert np.array_equal(out, wav)
