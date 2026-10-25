@@ -93,6 +93,40 @@ def test_log_mel_silence_safe():
     assert np.isfinite(spec).all()
 
 
+def test_linear_spectrogram_shape_and_finite(synthetic_audio):
+    """linear_spectrogram returns a finite [n_fft//2+1, frames] magnitude array."""
+    wav, sr = synthetic_audio
+    cfg = {"sample_rate": sr, "n_fft": 1024, "hop_length": 320}
+    spec = features.linear_spectrogram(wav, cfg)
+    assert spec.ndim == 2
+    assert spec.shape[0] == 1024 // 2 + 1
+    assert np.isfinite(spec).all()
+    assert (spec >= 0).all()  # magnitude is non-negative
+
+
+def test_pcen_shape_finite_and_nonnegative(synthetic_audio):
+    """pcen returns a finite, non-negative [n_mels, frames] array."""
+    wav, sr = synthetic_audio
+    cfg = {"sample_rate": sr, "n_fft": 1024, "hop_length": 320, "n_mels": 128,
+           "f_min": 0, "f_max": 12000,
+           "time_constant": 0.4, "alpha": 0.98, "delta": 2.0, "r": 0.5, "eps": 1e-6}
+    spec = features.pcen(wav, cfg)
+    assert spec.shape[0] == 128
+    assert spec.ndim == 2
+    assert np.isfinite(spec).all()
+    assert (spec >= 0).all()
+
+
+def test_pcen_silence_safe():
+    """Silence must not produce NaNs/inf in PCEN (eps guards the division)."""
+    sr = 32000
+    silence = np.zeros(sr * 5, dtype=np.float32)
+    cfg = {"sample_rate": sr, "n_fft": 1024, "hop_length": 320, "n_mels": 128,
+           "f_min": 0, "f_max": 12000,
+           "time_constant": 0.4, "alpha": 0.98, "delta": 2.0, "r": 0.5, "eps": 1e-6}
+    assert np.isfinite(features.pcen(silence, cfg)).all()
+
+
 def test_bandwidth_removes_high_frequency_energy():
     """Low-pass must remove energy above the cutoff."""
     sr = 32000
