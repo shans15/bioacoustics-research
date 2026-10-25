@@ -9,7 +9,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from dislib.data.windows import build_event_windows
+from dislib.data.windows import build_event_windows, sample_background_windows
 
 pytestmark = pytest.mark.stage2
 
@@ -97,3 +97,83 @@ def test_window_id_unique_and_carries_event_id():
     assert w["event_id"].notna().all()
     assert set(["window_id", "gcs_key", "start_s", "end_s", "label", "event_id",
                 "provider", "deployment", "orig_sr", "annotation_strength"]).issubset(w.columns)
+
+
+# --------------------------------------------------------------------------- #
+# sample_background_windows — stub, expected to FAIL until implemented.
+# Rule: non-overlapping 5 s windows tiled into free gaps (incl. [0, first_event])
+# of STRONG-provider files only; never overlapping a real event; after the last
+# event is excluded (file duration unknown). See CLAUDE.md §10 background trap.
+# --------------------------------------------------------------------------- #
+STRONG = ["SIMRES"]
+
+
+def bg(rows: list[dict], strong=STRONG, n=100, L=5.0, seed=0) -> pd.DataFrame:
+    return sample_background_windows(
+        pd.DataFrame(rows), strong_providers=strong, n_per_provider=n,
+        window_length_s=L, seed=seed,
+    )
+
+
+def _overlaps_any_event(w: pd.DataFrame, events: list[tuple[float, float]]) -> bool:
+    for s, e in zip(w["start_s"], w["end_s"]):
+        for es, ee in events:
+            if s < ee and es < e:  # strict interval overlap
+                return True
+    return False
+
+
+def test_background_only_from_strong_providers():
+    """Background is sampled only from strong providers; weak providers ignored."""
+    rows = [
+        event(10.0, 11.0, soundfile="s.flac", provider="SIMRES"),
+        event(30.0, 31.0, soundfile="s.flac", provider="SIMRES"),
+        event(10.0, 11.0, soundfile="w.flac", provider="DFO_CRP"),  # weak -> ignored
+        event(30.0, 31.0, soundfile="w.flac", provider="DFO_CRP"),
+    ]
+    b = bg(rows)
+    assert len(b) > 0
+    assert set(b["provider"]) == {"SIMRES"}
+
+
+def test_background_windows_land_in_gaps_only():
+    """Every background window is 5 s, labelled background, and avoids real events."""
+    evs = [(10.0, 11.0), (30.0, 31.0)]
+    rows = [event(s, e, soundfile="s.flac", provider="SIMRES") for s, e in evs]
+    b = bg(rows)
+    assert (b["label"] == "background").all()
+    assert ((b["end_s"] - b["start_s"]).round(3) == 5.0).all()
+    assert not _overlaps_any_event(b, evs)
+
+
+def test_background_tiles_expected_spans():
+    """Gaps [0,10] and [11,30] with L=5 -> [0,5],[5,10],[11,16],[16,21],[21,26]."""
+    rows = [
+        event(10.0, 11.0, soundfile="s.flac", provider="SIMRES"),
+        event(30.0, 31.0, soundfile="s.flac", provider="SIMRES"),
+    ]
+    b = bg(rows)
+    assert spans(b) == {(0.0, 5.0), (5.0, 10.0), (11.0, 16.0), (16.0, 21.0), (21.0, 26.0)}
+
+
+def test_background_capped_at_n_per_provider():
+    """No more than n_per_provider windows per provider."""
+    rows = [
+        event(10.0, 11.0, soundfile="s.flac", provider="SIMRES"),
+        event(30.0, 31.0, soundfile="s.flac", provider="SIMRES"),
+    ]
+    b = bg(rows, n=2)
+    assert len(b) == 2
+    assert set(b["provider"]) == {"SIMRES"}
+
+
+def test_background_rows_have_no_event_id_and_unique_ids():
+    rows = [
+        event(10.0, 11.0, soundfile="s.flac", provider="SIMRES"),
+        event(30.0, 31.0, soundfile="s.flac", provider="SIMRES"),
+    ]
+    b = bg(rows)
+    assert b["event_id"].isna().all()
+    assert b["window_id"].is_unique
+    assert set(["window_id", "gcs_key", "start_s", "end_s", "label", "event_id",
+                "provider", "deployment", "orig_sr", "annotation_strength"]).issubset(b.columns)

@@ -8,6 +8,7 @@ providers — weakly annotated providers may contain unlabeled calls.
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 
@@ -104,7 +105,90 @@ def sample_background_windows(
     Returns:
         Background window rows with ``label == "background"``.
 
-    Raises:
-        NotImplementedError: Always — owner implements in stage 2.
+    Notes:
+        File durations are unknown at window-build time (raw audio is still
+        transient), so background can only come from *known-safe* free time: the
+        region before the first event ``[0, first_start]`` and the gaps between
+        consecutive events. The region after the last event is excluded — its
+        extent is unknown. Within each free gap, non-overlapping windows are tiled
+        from the gap start while a full ``window_length_s`` still fits.
     """
-    raise NotImplementedError("TODO(stage2): background sampling from strong providers only")
+    L = window_length_s
+    strong = set(strong_providers)
+    cols = [
+        "window_id", "gcs_key", "start_s", "end_s", "label", "event_id",
+        "provider", "deployment", "orig_sr", "annotation_strength",
+    ]
+
+    strong_events = events[events["provider"].isin(strong)]
+    if strong_events.empty:
+        return pd.DataFrame(columns=cols)
+
+    rng = np.random.default_rng(seed)
+    out_rows: list[dict] = []
+
+    # Sample provider by provider so the n_per_provider cap is per provider.
+    for provider, prov_events in strong_events.groupby("provider", sort=False):
+        candidates: list[dict] = []
+
+        for _sf, grp in prov_events.groupby("soundfile", sort=False):
+            grp = grp.sort_values("start_s")
+            tmpl = grp.iloc[0]  # file-level metadata is shared across its events
+            stem = str(tmpl["soundfile"]).rsplit(".", 1)[0]
+
+            for g_start, g_end in _free_gaps(grp, L):
+                t = g_start
+                while t + L <= g_end:
+                    start_ms = int(round(t * 1000))
+                    candidates.append(
+                        {
+                            "window_id": f"{provider}_{stem}_{start_ms}_background",
+                            "gcs_key": tmpl["gcs_key"],
+                            "start_s": float(t),
+                            "end_s": float(t + L),
+                            "label": "background",
+                            "event_id": None,
+                            "provider": provider,
+                            "deployment": tmpl["deployment"],
+                            "orig_sr": tmpl["orig_sr"],
+                            "annotation_strength": tmpl["annotation_strength"],
+                        }
+                    )
+                    t += L
+
+        # Take up to n_per_provider, sampled without replacement (seeded).
+        if len(candidates) > n_per_provider:
+            idx = rng.choice(len(candidates), size=n_per_provider, replace=False)
+            candidates = [candidates[i] for i in sorted(idx)]
+        out_rows.extend(candidates)
+
+    out = pd.DataFrame(out_rows, columns=cols)
+    assert out["window_id"].is_unique, "duplicate background window_id"
+    return out.reset_index(drop=True)
+
+
+def _free_gaps(file_events: pd.DataFrame, min_length: float) -> list[tuple[float, float]]:
+    """Free time gaps (start-sorted) safe to sample background from in one file.
+
+    Unions the file's event intervals (events of different labels may overlap), then
+    returns the complement up to the last event end: the region before the first
+    event ``[0, first_start]`` and each inter-event gap. The open-ended region after
+    the last event is excluded (file duration unknown). Only gaps that can hold at
+    least one ``min_length`` window are returned.
+    """
+    # Merge overlapping/adjacent event intervals into busy blocks.
+    busy: list[list[float]] = []
+    for _, ev in file_events.sort_values("start_s").iterrows():
+        s, e = float(ev["start_s"]), float(ev["end_s"])
+        if busy and s <= busy[-1][1]:
+            busy[-1][1] = max(busy[-1][1], e)
+        else:
+            busy.append([s, e])
+
+    gaps: list[tuple[float, float]] = []
+    prev_end = 0.0  # file begins at t=0
+    for b_start, b_end in busy:
+        if b_start - prev_end >= min_length:
+            gaps.append((prev_end, b_start))
+        prev_end = b_end
+    return gaps
