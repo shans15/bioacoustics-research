@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+import soundfile as sf
 
 from dislib.audio import bandwidth, features, io
 
@@ -19,6 +20,56 @@ def test_crop_or_pad_exact_length(synthetic_audio):
     out = io.crop_or_pad(wav, 160000)
     assert out.shape == (160000,)
     assert not np.isnan(out).any()
+
+
+def test_crop_or_pad_crops_from_front():
+    """Longer-than-target input is cropped to the first n_samples."""
+    wav = np.arange(100, dtype=np.float32)
+    out = io.crop_or_pad(wav, 40)
+    assert out.shape == (40,)
+    assert np.array_equal(out, np.arange(40, dtype=np.float32))
+
+
+def test_crop_or_pad_zero_pads_at_end():
+    """Shorter-than-target input keeps its samples at the front, zeros at the end."""
+    wav = np.arange(1, 11, dtype=np.float32)  # 10 samples, all non-zero
+    out = io.crop_or_pad(wav, 16)
+    assert out.shape == (16,)
+    assert np.array_equal(out[:10], wav)
+    assert np.array_equal(out[10:], np.zeros(6, dtype=np.float32))
+
+
+def test_load_audio_seeks_to_requested_segment(tmp_path):
+    """start_s/duration_s read exactly the requested slice (seek-based)."""
+    sr = 1000
+    path = tmp_path / "ramp.wav"
+    # FLOAT subtype: store exact sample values (PCM_16 would clamp to [-1, 1]).
+    sf.write(path, np.arange(5 * sr, dtype=np.float32), sr, subtype="FLOAT")  # sample i == i
+    out = io.load_audio(path, target_sr=sr, start_s=2.0, duration_s=1.0)
+    assert out.shape == (1000,)
+    assert out.dtype == np.float32
+    assert out[0] == 2000.0 and out[-1] == 2999.0
+
+
+def test_load_audio_downmixes_to_mono(tmp_path):
+    """Multi-channel audio is averaged across channels to 1-D mono."""
+    sr = 1000
+    path = tmp_path / "stereo.wav"
+    stereo = np.stack([np.full(sr, 0.5, np.float32), np.full(sr, 1.5, np.float32)], axis=1)
+    sf.write(path, stereo, sr, subtype="FLOAT")  # FLOAT: 1.5 would clip under PCM_16
+    out = io.load_audio(path, target_sr=sr)
+    assert out.ndim == 1
+    assert np.allclose(out, 1.0)  # mean of 0.5 and 1.5
+
+
+def test_load_audio_resamples_to_target_sr(tmp_path):
+    """Source rate differing from target is resampled; length tracks target_sr."""
+    src_sr = 48000
+    path = tmp_path / "hi.wav"
+    sf.write(path, np.zeros(2 * src_sr, dtype=np.float32), src_sr)  # 2 s
+    out = io.load_audio(path, target_sr=32000)
+    assert abs(len(out) - 2 * 32000) <= 1
+    assert out.dtype == np.float32
 
 
 def test_log_mel_shape_and_finite(synthetic_audio):
