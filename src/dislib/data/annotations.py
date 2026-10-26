@@ -55,6 +55,13 @@ PROVIDER_SR_HINT: dict[str, int] = {
     "SMRUConsulting": 250000,
 }
 
+# Split grouping granularity (a pandas period alias). Region-level Provider/Dataset
+# is too coarse — see the deployment comment in load_annotations. "D" (daily) was
+# chosen over "W" (weekly) because it rebalances the splits far better
+# (~48/8/44 vs ~29/4/66 train/val/test). Recorded in configs/data.yaml
+# (splits.deployment_time_bucket).
+DEPLOYMENT_TIME_BUCKET = "D"
+
 
 def load_annotations(csv_path: str | Path) -> pd.DataFrame:
     """Load the collated annotation CSV and normalise its columns.
@@ -89,8 +96,30 @@ def load_annotations(csv_path: str | Path) -> pd.DataFrame:
     is_kw_with_eco = (df["ClassSpecies"] == "KW") & (eco != "")
     label = df["ClassSpecies"].where(~is_kw_with_eco, "KW_" + eco)
 
-    # 3. deployment = Provider/Dataset — the split grouping key (expect 32 unique).
-    deployment = df["Provider"].astype(str) + "/" + df["Dataset"].astype(str)
+    # 3. deployment = Provider/Dataset/<time-bucket> — the split grouping key.
+    #    Region-level Provider/Dataset is too coarse: DFO_CRP's two region
+    #    "deployments" each hold a few hidden-class boxes, so the deployment-grouped
+    #    split (correctly) exiles the WHOLE region from training — dumping 76% of the
+    #    data, all humpback and all background into test (~11/2/87 train/val/test).
+    #    Fix: sub-divide each region into per-day buckets keyed on each SOUNDFILE's
+    #    earliest UTC, so a file is ATOMIC (its windows never cross a split) while
+    #    only the days that actually contain hidden boxes leave training. Rebalances
+    #    to ~48/8/44 and lets background span all three splits. (CLAUDE.md sec 2.4.)
+    #    UTC mixes ISO forms (with and without fractional seconds), so parse with
+    #    format="ISO8601"; any unparseable/missing timestamp falls back to the "na"
+    #    bucket (those files then group together within their region — still atomic).
+    utc = pd.to_datetime(df["UTC"], format="ISO8601", errors="coerce")
+    file_day = (
+        utc.groupby(df["Soundfile"])
+        .transform("min")
+        .dt.to_period(DEPLOYMENT_TIME_BUCKET)
+        .astype(str)
+        .replace("NaT", "na")  # period-NaT -> string
+        .fillna("na")          # ...and any residual real NaN
+    )
+    deployment = (
+        df["Provider"].astype(str) + "/" + df["Dataset"].astype(str) + "/" + file_day
+    )
 
     # 4. gcs_key: prefix + provider folder + soundfile (BEST-EFFORT; see docstring).
     folder = df["Provider"].map(PROVIDER_FOLDER)

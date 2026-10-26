@@ -133,6 +133,21 @@ window:
   length_s: 5.0
   background_per_strong_provider: 2000   # placeholder cap; only applies once strong_providers set
 
+# --- Split grouping (stage-2 decision, 2026-10-25) ---
+# DECISION — deployment = Provider/Dataset/<time-bucket>, NOT raw Provider/Dataset.
+# The raw `Dataset` column is region-level (e.g. DFO_CRP/WVanIsl), far coarser than a
+# real recorder deployment. Because the split is grouped by deployment and whole
+# deployments holding ANY hidden-class box are forced out of train, the two huge
+# DFO_CRP regions (76% of all boxes, almost all humpback) were exiled to test for the
+# sake of ~13k hidden boxes -> 11/2/87 train/val/test, background stuck in one split.
+# Fix: bucket each region by the earliest UTC of each soundfile (file stays atomic, so
+# windows never cross a split); only the days that actually contain hidden boxes leave
+# training. `D` (daily) rebalances to ~48/8/44 and spreads background across all splits;
+# `W` (weekly) is more conservative against midnight-boundary near-duplicates but only
+# reaches ~29/4/66. See src/dislib/data/annotations.py:DEPLOYMENT_TIME_BUCKET.
+splits:
+  deployment_time_bucket: D              # pandas period alias; D=daily, W=weekly
+
 # --- Download selection (stage-2 decisions, 2026-10-17) ---
 select:
   max_files_per_provider: null           # null = no cap
