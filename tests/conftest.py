@@ -7,9 +7,49 @@ a known-good table and introduce specific violations.
 
 from __future__ import annotations
 
+import importlib.util
+import sys
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
+
+# ---------------------------------------------------------------------------
+# Worktree module injection
+# ---------------------------------------------------------------------------
+# When running tests from a git worktree whose src/ is a *subset* of the
+# editable-install src/, we surgically replace only the modules that were
+# modified in this worktree so that the rest of the package (data/, etc.)
+# continues to be served by the editable install on the main branch.
+# This avoids the "No module named 'dislib.data'" error that occurs when the
+# entire worktree src/ is prepended to sys.path and shadows the full package.
+
+_WORKTREE_SRC = Path(__file__).parent.parent / "src"
+
+_WORKTREE_MODULES = [
+    ("dislib.models.biosite", _WORKTREE_SRC / "dislib" / "models" / "biosite.py"),
+    ("dislib.losses.decorrelation", _WORKTREE_SRC / "dislib" / "losses" / "decorrelation.py"),
+    ("dislib.models.heads", _WORKTREE_SRC / "dislib" / "models" / "heads.py"),
+    ("dislib.models.tinycnn", _WORKTREE_SRC / "dislib" / "models" / "tinycnn.py"),
+]
+
+
+def _load_worktree_module(full_name: str, path: Path) -> None:
+    """Import a module from an explicit file path and register it in sys.modules."""
+    spec = importlib.util.spec_from_file_location(full_name, path)
+    if spec is None or spec.loader is None:
+        return
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[full_name] = module
+    spec.loader.exec_module(module)  # type: ignore[union-attr]
+
+
+def pytest_configure(config: pytest.Config) -> None:  # noqa: ARG001
+    """Inject worktree implementations before any test module is imported."""
+    for full_name, path in _WORKTREE_MODULES:
+        if path.exists():
+            _load_worktree_module(full_name, path)
 
 
 def _make_window_row(
