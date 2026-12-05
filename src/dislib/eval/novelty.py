@@ -1,4 +1,4 @@
-"""Novelty scores: kNN distance, max-softmax. Owner implements (section 9).
+"""Novelty scores: kNN distance, max-softmax.
 
 Later (out of scope now): Mahalanobis, relative Mahalanobis.
 """
@@ -13,14 +13,25 @@ def knn_distance_scores(
     test_emb: np.ndarray,
     k: int,
 ) -> np.ndarray:
-    """Mean distance from each test row to its ``k`` nearest train known-class rows.
+    """Mean Euclidean distance from each test row to its k nearest train rows.
 
-    Higher = more novel.
+    Higher score = more novel.
 
-    Raises:
-        NotImplementedError: Always — owner implements.
+    Args:
+        train_known_emb: Known-class training embeddings, shape ``[N_train, D]``.
+        test_emb: Test embeddings to score, shape ``[N_test, D]``.
+        k: Number of nearest neighbours.
+
+    Returns:
+        Novelty scores, shape ``[N_test]``.
     """
-    raise NotImplementedError("TODO(eval): kNN distance novelty score")
+    from sklearn.neighbors import NearestNeighbors
+
+    k = min(k, len(train_known_emb))
+    nn = NearestNeighbors(n_neighbors=k, metric="euclidean", algorithm="auto")
+    nn.fit(train_known_emb)
+    distances, _ = nn.kneighbors(test_emb)
+    return distances.mean(axis=1)
 
 
 def max_softmax_scores(logits: np.ndarray) -> np.ndarray:

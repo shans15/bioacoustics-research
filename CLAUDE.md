@@ -277,13 +277,37 @@ exploration found. Added 2026-10-04.
 
 ## 14. Second project in this repo: CV whale call detector (CAP 6415)
 
-Separate class project, added 2026-10-17. It shares a few low-level modules with
-the DIS and must never interfere with it.
+Separate class project, added 2026-10-17. Updated 2026-12-05 to include
+transformer-based and VLM detectors per professor feedback.
+It shares a few low-level modules with the DIS and must never interfere with it.
 
-**What it is.** Box detection of North Atlantic right whale upcalls on spectrograms.
-Compares a classical baseline (blur → ridge filter → threshold → boxes), YOLO and
-Faster R-CNN by mAP, then benchmarks the best models at FP32/FP16/INT8 with TensorRT
-(latency, real-time factor) for on-buoy use.
+**What it is.** Bounding-box detection of North Atlantic right whale upcalls on
+spectrograms. Benchmarks five detector families by mAP, then tests the two best
+at FP32/FP16/INT8 with TensorRT (latency, real-time factor) for on-buoy use.
+Also measures mAP vs. spectrogram compression ratio (the "video coding for machines"
+angle — how much can the input be compressed before accuracy drops).
+
+**Models to benchmark (updated):**
+
+| # | Model | Family | Why included |
+|---|-------|--------|-------------|
+| 1 | Classical baseline | Blur → ridge filter → threshold → boxes | No-learning lower bound |
+| 2 | YOLOv8 | One-stage CNN | Speed; edge-deployment candidate |
+| 3 | Faster R-CNN | Two-stage CNN | Accuracy; standard reference |
+| 4 | RT-DETR | Transformer (one-stage) | Real-time transformer; added per professor feedback |
+| 5 | Grounding DINO | VLM (open-vocabulary) | Text-prompted, zero-shot; added per professor feedback |
+
+TensorRT benchmarks (FP32/FP16/INT8) on whichever model wins mAP.
+
+**Why RT-DETR:** Real-time Detection Transformer — transformer encoder, keeps
+CNN-style speed; directly comparable to YOLO on latency while adding the attention
+mechanism the professor asked for.
+
+**Why Grounding DINO:** Open-vocabulary detector prompted with text ("north atlantic
+right whale upcall", "whale call"). Tests whether a VLM pretrained on general imagery
+transfers to spectrograms zero-shot or with minimal fine-tuning. Result is interesting
+either way: if it works, you have a detector that needs no bounding-box labels; if it
+doesn't, that motivates fine-tuning or domain-specific training.
 
 **Data.** DCLDE 2013 (NOAA NCEI, DOI 10.25921/zaea-1s39),
 `gs://noaa-passive-bioacoustic/dclde/2013/`. Train on the 7-day Stellwagen set, test on
@@ -300,10 +324,48 @@ arguments, never DIS defaults. Any change to them must keep the DIS tests passin
 - Never reads or writes `data/processed/windows.parquet`, `configs/data.yaml`, or
   DIS embeddings/feature caches.
 
+**Expected layout of `src/whaledet/`:**
+```
+src/whaledet/
+├── __init__.py
+├── data/
+│   ├── raven.py          # parse Raven .csv → bounding boxes
+│   ├── tiles.py          # audio segment → spectrogram image with boxes
+│   └── dataset.py        # torch Dataset returning (image, boxes, labels)
+├── models/
+│   ├── classical.py      # Gaussian blur → ridge filter → threshold → boxes
+│   ├── yolo.py           # YOLOv8 wrapper (ultralytics)
+│   ├── fasterrcnn.py     # torchvision Faster R-CNN, fine-tuned
+│   ├── rtdetr.py         # RT-DETR wrapper (ultralytics or transformers)
+│   └── grounding_dino.py # Grounding DINO wrapper; text prompt → boxes
+├── eval/
+│   ├── metrics.py        # mAP (COCO), latency, real-time factor
+│   ├── compression.py    # JPEG/WebP compress spectrogram → re-detect → mAP curve
+│   └── report.py         # results table CSV + figures
+└── train/
+    └── finetune.py       # fine-tune YOLO / Faster R-CNN / RT-DETR on DCLDE 2013
+```
+
+**Configs `configs/cv/`:**
+```
+configs/cv/
+├── data.yaml             # GCS bucket, annotation columns, train/test split days
+├── spectrogram.yaml      # sr, n_fft, hop, f_min, f_max for right-whale upcalls
+├── yolo.yaml
+├── fasterrcnn.yaml
+├── rtdetr.yaml
+└── grounding_dino.yaml   # text prompts, confidence threshold
+```
+
 **Compute.** Training runs locally on MPS. TensorRT export and INT8 benchmarks need
-an NVIDIA GPU: run them on Colab or a Jetson only.
+an NVIDIA GPU: run them on Colab or a Jetson only. Grounding DINO inference can run
+on CPU/MPS for the zero-shot baseline; fine-tuning needs GPU.
 
-**Same build rule as section 9:** scaffold and plumbing only. The owner implements box
-conversion, the detectors, the classical baseline and evaluation.
+**Same build rule as section 9:** scaffold and plumbing only. The owner implements
+box conversion, the detectors, training, and evaluation logic.
 
-**First gate:** boxes drawn from the CSV line up with calls on one spectrogram.
+**Gates:**
+1. First gate: boxes drawn from the CSV line up with calls on one spectrogram.
+2. Second gate: Faster R-CNN mAP > classical baseline (sanity check before transformers/VLM).
+3. Final gate: full benchmark table — all 5 models × mAP + latency; compression curve;
+   TensorRT results; recommendation for edge deployment.

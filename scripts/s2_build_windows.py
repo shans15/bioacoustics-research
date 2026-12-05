@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import argparse
 
+import pandas as pd
+
 from dislib.config import load_config
 from dislib.data import annotations, schema, splits, windows
 from dislib.paths import get_paths
@@ -29,18 +31,33 @@ def main() -> None:
         log.info("windows.parquet exists; use --force to rebuild. Skipping.")
         return
 
-    # Owner implements the stubs (stage 2); schema.validate is already implemented.
-    ann = annotations.load_annotations(paths.meta / "annotations.csv")
+    ann = annotations.load_annotations(paths.meta / "Annotations.csv")
     events = annotations.merge_events(ann)
     win = windows.build_event_windows(events, cfg["window"]["length_s"])
     bg = windows.sample_background_windows(
         events,
         cfg["strong_providers"],
         cfg["window"]["background_per_strong_provider"],
+        window_length_s=cfg["window"]["length_s"],
     )
-    import pandas as pd
-
     table = pd.concat([win, bg], ignore_index=True)
+
+    # Balance dominant classes: seeded per-class random subsample applied AFTER
+    # windowing (configs/data.yaml select.per_class_cap; e.g. humpback -> 25k).
+    sel = cfg.get("select") or {}
+    cap = sel.get("per_class_cap") or {}
+    if cap:
+        seed = int(sel.get("seed", 0))
+        table = pd.concat(
+            [
+                g.sample(n=cap[lbl], random_state=seed)
+                if lbl in cap and len(g) > cap[lbl]
+                else g
+                for lbl, g in table.groupby("label", sort=False)
+            ],
+            ignore_index=True,
+        )
+
     table = splits.assign_splits(
         table,
         hidden_classes=list(cfg["hidden_classes"].values()),
