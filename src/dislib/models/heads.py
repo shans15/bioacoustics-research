@@ -1,4 +1,4 @@
-"""Projection head and linear probe. Owner implements (section 9)."""
+"""Projection head and linear probe."""
 
 from __future__ import annotations
 
@@ -7,7 +7,10 @@ from torch import nn
 
 
 class ProjectionHead(nn.Module):
-    """MLP projection head used during contrastive training (discarded after).
+    """Two-layer MLP projection head used during contrastive training (discarded after).
+
+    Architecture: Linear → BN → ReLU → Linear (no activation on output).
+    Follows SimCLR (Chen et al., 2020).
 
     Args:
         in_dim: Input embedding dim.
@@ -17,11 +20,16 @@ class ProjectionHead(nn.Module):
 
     def __init__(self, in_dim: int, hidden_dim: int, out_dim: int) -> None:
         super().__init__()
-        raise NotImplementedError("TODO(stage5): ProjectionHead MLP")
+        self.net = nn.Sequential(
+            nn.Linear(in_dim, hidden_dim, bias=False),
+            nn.BatchNorm1d(hidden_dim),
+            nn.ReLU(inplace=True),
+            nn.Linear(hidden_dim, out_dim),
+        )
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:  # pragma: no cover - stub
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Project an embedding into the contrastive space."""
-        raise NotImplementedError("TODO(stage5): ProjectionHead.forward")
+        return self.net(x)
 
 
 class LinearProbe(nn.Module):
@@ -34,8 +42,8 @@ class LinearProbe(nn.Module):
 
     def __init__(self, in_dim: int, n_classes: int) -> None:
         super().__init__()
-        raise NotImplementedError("TODO(stage4): LinearProbe")
+        self.fc = nn.Linear(in_dim, n_classes)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:  # pragma: no cover - stub
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Return class logits for an embedding batch."""
-        raise NotImplementedError("TODO(stage4): LinearProbe.forward")
+        return self.fc(x)
