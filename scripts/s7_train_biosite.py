@@ -436,6 +436,9 @@ def _train_biosite(
                 )
                 _run_bio[0] = _run_site[0] = _run_total[0] = 0.0
 
+        if device.type == "mps":
+            torch.mps.empty_cache()
+
         # Val loss for checkpointing (compute bio + site)
         val_loss = _eval_val(model, val_loader, temp_bio, temp_site, w_bio, w_site,
                              use_decor, lambda_decor, device)

@@ -70,6 +70,9 @@ def train(
             scaler.update()
             scheduler.step()
 
+        if device.type == "mps":
+            torch.mps.empty_cache()
+
         if val_loader is not None and (epoch + 1) % cfg.get("val_every", 1) == 0:
             val_loss = _eval_loss(model, val_loader, loss_fn, device, use_amp)
             is_best = val_loss < best_val_loss

@@ -425,6 +425,10 @@ def _train_with_monitor(
             scaler.update()
             scheduler.step()
 
+        # Free MPS memory before val to avoid accumulation-driven slowdown
+        if device.type == "mps":
+            torch.mps.empty_cache()
+
         # Validation loss for checkpointing
         val_loss = _eval_loss(model, val_loader, loss_fn, device, use_amp)
         if val_loss < best_val_loss:
