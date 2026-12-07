@@ -225,7 +225,7 @@ def evaluate(
                 for cls_key, curves in disc.items():
                     wr = curves["windows_ranked"]
                     if len(wr) > 0:
-                        disc_auc[cls_key] = float(np.trapz(wr) / len(wr))
+                        disc_auc[cls_key] = float(np.trapezoid(wr) / len(wr))
                 result["discovery_curve_auc"] = disc_auc  # dict keyed "all", "KW_OKW", etc.
             except ValueError:
                 result["discovery_curve_auc"] = math.nan
