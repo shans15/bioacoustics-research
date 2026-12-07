@@ -20,9 +20,11 @@ probe:
   max_iter: 1000
   C: 1.0
 
-# Baselines get per-deployment mean subtraction as their site correction.
+# Baselines (Perch) get per-deployment mean subtraction as their site correction.
+# Pass --site-correction to evaluate.py to enable; default is false so our
+# SSL models are not affected.
 site_correction:
-  per_deployment_mean_subtraction: true
+  per_deployment_mean_subtraction: false
 
 metrics:
   - novelty_auroc_near

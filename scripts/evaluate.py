@@ -22,9 +22,13 @@ def main() -> None:
     ap.add_argument("--config", required=True, help="path to configs/eval.yaml")
     ap.add_argument("--embeddings", required=True, help="path to data/embeddings/<name>.npz")
     ap.add_argument("--name", default=None, help="run name for the results row")
+    ap.add_argument("--site-correction", action="store_true",
+                    help="apply per-deployment mean subtraction (Perch baseline only)")
     args = ap.parse_args()
 
     cfg = load_config(args.config)
+    if args.site_correction:
+        cfg.setdefault("site_correction", {})["per_deployment_mean_subtraction"] = True
     paths = get_paths()
     name = args.name or args.embeddings.rsplit("/", 1)[-1].removesuffix(".npz")
 
