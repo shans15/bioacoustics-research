@@ -48,7 +48,7 @@ def train(
     scheduler = build_scheduler(optimizer, cfg, steps_per_epoch=len(train_loader))
 
     use_amp = cfg.get("amp", False) and device.type == "cuda"
-    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
+    scaler = torch.amp.GradScaler(device.type, enabled=use_amp)
 
     best_val_loss = math.inf
     best_ckpt = run_dir / "best.pt"
@@ -59,7 +59,7 @@ def train(
         for batch in train_loader:
             batch = _to_device(batch, device)
             optimizer.zero_grad()
-            with torch.amp.autocast("cuda", enabled=use_amp):
+            with torch.amp.autocast(device.type, enabled=use_amp):
                 loss = loss_fn(model, batch)
             scaler.scale(loss).backward()
             scaler.step(optimizer)
@@ -120,7 +120,7 @@ def _eval_loss(
     with torch.no_grad():
         for batch in loader:
             batch = _to_device(batch, device)
-            with torch.amp.autocast("cuda", enabled=use_amp):
+            with torch.amp.autocast(device.type, enabled=use_amp):
                 total += loss_fn(model, batch).item()
     return total / len(loader)
 

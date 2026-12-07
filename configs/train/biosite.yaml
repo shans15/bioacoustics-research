@@ -13,7 +13,7 @@ lr: 1.0e-3
 weight_decay: 1.0e-6
 scheduler: cosine
 warmup_epochs: 5
-amp: true
+amp: false  # s7 has no AMP code path; set true only if adding GradScaler to _train_biosite
 
 num_workers: 8
 knn_monitor_every: 5

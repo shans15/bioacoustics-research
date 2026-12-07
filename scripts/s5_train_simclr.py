@@ -26,7 +26,6 @@ from dislib.losses.ntxent import nt_xent
 from dislib.models.heads import ProjectionHead
 from dislib.models.resnet import ResNetEncoder
 from dislib.paths import get_paths
-from dislib.train.loop import train
 from dislib.train.monitors import alignment_uniformity, knn_monitor, per_dim_std
 from dislib.utils.logging import get_logger
 from dislib.utils.run_dir import create_run_dir
@@ -350,7 +349,6 @@ def main() -> None:
         else "cpu"
     )
 
-    _epoch_ctr = [0]
     _step = [0]
     _run_loss = [0.0]
 
@@ -372,6 +370,7 @@ def main() -> None:
         model, train_loader, val_loader, loss_fn, cfg, run_dir,
         index=index, train_df=train_df, val_df=val_df,
         class_to_idx=class_to_idx, monitor_every=monitor_every,
+        train_sampler=train_sampler,
     )
     log.info("Done. Best checkpoint: %s", best_ckpt)
 
@@ -389,6 +388,7 @@ def _train_with_monitor(
     val_df: pd.DataFrame,
     class_to_idx: dict[str, int],
     monitor_every: int,
+    train_sampler: ShardSortedSampler,
 ) -> Path:
     """Train loop with periodic kNN monitor injected between epochs."""
     import math
@@ -406,18 +406,19 @@ def _train_with_monitor(
     scheduler = build_scheduler(optimizer, cfg, steps_per_epoch=len(train_loader))
 
     use_amp = cfg.get("amp", False) and device.type == "cuda"
-    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
+    scaler = torch.amp.GradScaler(device.type, enabled=use_amp)
 
     best_val_loss = math.inf
     best_ckpt = run_dir / "best.pt"
     last_ckpt = run_dir / "last.pt"
 
     for epoch in range(cfg["epochs"]):
+        train_sampler.set_epoch(epoch)
         model.train()
         for batch in train_loader:
             batch = _to_device(batch, device)
             optimizer.zero_grad()
-            with torch.amp.autocast("cuda", enabled=use_amp):
+            with torch.amp.autocast(device.type, enabled=use_amp):
                 loss = loss_fn(model, batch)
             scaler.scale(loss).backward()
             scaler.step(optimizer)
@@ -482,7 +483,7 @@ def _eval_loss(
     with torch.no_grad():
         for batch in loader:
             batch = _to_device(batch, device)
-            with torch.amp.autocast("cuda", enabled=use_amp):
+            with torch.amp.autocast(device.type, enabled=use_amp):
                 total += loss_fn(model, batch).item()
     return total / max(len(loader), 1)
 

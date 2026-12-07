@@ -169,7 +169,7 @@ class RawSpecDataset(Dataset):
         return torch.as_tensor(spec), row["window_id"], row["deployment"]
 
 
-def make_biosite_collate(aug_cfg: dict[str, Any], seed: int):
+def make_biosite_collate(aug_cfg: dict[str, Any], seed: int, epoch_ctr: list[int]):
     """Factory: returns a collate_fn that constructs bio + site pair tensors.
 
     For each batch item i:
@@ -177,22 +177,27 @@ def make_biosite_collate(aug_cfg: dict[str, Any], seed: int):
       * site_a[i], site_b[j] — anchor i and deployment-partner j (within batch
         or synthetic fallback), SHARED channel augment seed.
 
+    ``epoch_ctr`` is a one-element list shared with the training loop; the loop
+    writes the current epoch into it so augmentation seeds vary each epoch.
+
     Returns: ``(bio_a, bio_b, site_a, site_b)`` — each ``[B, 1, F, T]``.
     """
     _aug = aug_cfg
     _seed = seed
+    _epoch_ctr = epoch_ctr  # shared mutable ref; loop writes _epoch_ctr[0] = epoch
 
     def _collate(batch: list[tuple[torch.Tensor, str, str]]) -> tuple[torch.Tensor, ...]:
         specs = np.stack([item[0].numpy() for item in batch])  # [B, F, T]
         wids = [item[1] for item in batch]
         deps = [item[2] for item in batch]
         B = len(batch)
+        ep = _epoch_ctr[0]
 
         # ── Bio: same spec, two independent augments ──────────────────────────
         bio_a_list, bio_b_list = [], []
         for i in range(B):
-            rng_a = np.random.default_rng((_seed, wids[i], "bio_a"))
-            rng_b = np.random.default_rng((_seed, wids[i], "bio_b"))
+            rng_a = np.random.default_rng((_seed + ep, wids[i], "bio_a"))
+            rng_b = np.random.default_rng((_seed + ep, wids[i], "bio_b"))
             bio_a_list.append(_augment_spec(specs[i], _aug, rng_a))
             bio_b_list.append(_augment_spec(specs[i], _aug, rng_b))
 
@@ -207,7 +212,7 @@ def make_biosite_collate(aug_cfg: dict[str, Any], seed: int):
         for i, dep in enumerate(deps):
             candidates = [j for j in dep_to_idxs[dep] if j != i]
             if candidates:
-                rng_pick = np.random.default_rng((_seed, wids[i], "site_pick"))
+                rng_pick = np.random.default_rng((_seed + ep, wids[i], "site_pick"))
                 j = int(rng_pick.choice(candidates))
             else:
                 # Synthetic fallback: any other batch item
@@ -217,11 +222,11 @@ def make_biosite_collate(aug_cfg: dict[str, Any], seed: int):
         site_a_list, site_b_list = [], []
         for i, j in zip(site_a_idxs, site_b_idxs):
             # Same channel seed for both → shared recording conditions
-            chan_rng = np.random.default_rng((_seed, wids[i], "site_chan"))
+            chan_rng = np.random.default_rng((_seed + ep, wids[i], "site_chan"))
             chan_seed_int = int(chan_rng.integers(1 << 31))
             # For site_a: anchor spec + shared channel aug (SpecAugment independent)
-            rng_sa_a = np.random.default_rng((_seed, wids[i], "site_sa_a"))
-            rng_sa_b = np.random.default_rng((_seed, wids[j], "site_sa_b"))
+            rng_sa_a = np.random.default_rng((_seed + ep, wids[i], "site_sa_a"))
+            rng_sa_b = np.random.default_rng((_seed + ep, wids[j], "site_sa_b"))
             # Apply shared gain + EQ (channel-only), then independent SpecAugment
             rng_chan = np.random.default_rng(chan_seed_int)
             spec_a_chan = _apply_channel_only(specs[i], _aug, rng_chan)
@@ -350,6 +355,8 @@ def _train_biosite(
     train_df: pd.DataFrame,
     val_df: pd.DataFrame,
     monitor_every: int,
+    train_sampler: ShardSortedSampler,
+    epoch_ctr: list[int],
 ) -> Path:
     """Bio/site training loop with kNN monitor."""
     device = torch.device(
@@ -384,6 +391,8 @@ def _train_biosite(
     _run_bio = [0.0]; _run_site = [0.0]; _run_total = [0.0]
 
     for epoch in range(cfg["epochs"]):
+        train_sampler.set_epoch(epoch)
+        epoch_ctr[0] = epoch
         model.train()
         for batch in train_loader:
             bio_a, bio_b, site_a, site_b = [b.to(device) for b in batch]
@@ -526,7 +535,8 @@ def main() -> None:
 
     aug_cfg = cfg.get("augment", {})
     seed = cfg.get("seed", 0)
-    collate_fn = make_biosite_collate(aug_cfg, seed)
+    _epoch_ctr: list[int] = [0]
+    collate_fn = make_biosite_collate(aug_cfg, seed, _epoch_ctr)
 
     train_ds = RawSpecDataset(train_df, index, "train")
     val_ds   = RawSpecDataset(val_df,   index, "val")
@@ -564,6 +574,8 @@ def main() -> None:
         model, train_loader, val_loader, cfg, run_dir,
         index=index, train_df=train_df, val_df=val_df,
         monitor_every=cfg.get("knn_monitor_every", 5),
+        train_sampler=train_sampler,
+        epoch_ctr=_epoch_ctr,
     )
     log.info("Done. Best checkpoint: %s", best_ckpt)
 

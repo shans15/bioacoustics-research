@@ -29,7 +29,7 @@ from torch import nn
 from torch.utils.data import DataLoader, Dataset, Sampler
 
 from dislib.config import load_config
-from dislib.eval.embeddings import write_embeddings
+from dislib.eval.embeddings import check_alignment, write_embeddings
 from dislib.models.resnet import ResNetEncoder
 from dislib.paths import get_paths
 from dislib.utils.logging import get_logger
@@ -228,7 +228,7 @@ def _extract_biosite_embeddings(
     model = model.to(device).eval()
     ds = WindowDataset(windows, index)
     loader = DataLoader(ds, batch_size=batch_size, sampler=ShardSortedSampler(
-        [index._shard_num[index._wid_to_pos.get(str(w), -1) if str(w) in index._wid_to_pos else -1]  # type: ignore
+        [index._shard_num[index._wid_to_pos[str(w)]] if str(w) in index._wid_to_pos else -1  # type: ignore
          for w in windows["window_id"]]
     ), num_workers=0)
 
@@ -311,6 +311,7 @@ def main() -> None:
                 "git_commit": git_commit}
         write_embeddings(bio_path, wids, bio_embs, {**meta, "head": "bio"})
         write_embeddings(site_path, wids, site_embs, {**meta, "head": "site"})
+        check_alignment(wids, windows)
         log.info("wrote %s and %s", bio_path, site_path)
 
     else:
@@ -324,6 +325,7 @@ def main() -> None:
         meta = {"model_type": model_type, "checkpoint": str(checkpoint_path),
                 "git_commit": git_commit}
         write_embeddings(out_path, wids, embs, meta)
+        check_alignment(wids, windows)
         log.info("wrote %s  (shape %s)", out_path, embs.shape)
 
 

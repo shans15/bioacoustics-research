@@ -5,7 +5,7 @@ knn:
   k: 20                       # neighbours for kNN novelty distance
 
 novelty:
-  scores: [knn_distance, max_softmax]   # later: mahalanobis, relative_mahalanobis (out of scope now)
+  scores: [knn_distance]   # max_softmax not yet implemented; later: mahalanobis, relative_mahalanobis
   near_class: KW_OKW                    # offshore killer whale (stage-1 confirmed)
   far_class: UndBio                     # unknown biological (stage-1 confirmed)
 
