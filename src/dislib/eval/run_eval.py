@@ -7,6 +7,7 @@ this exact code.
 
 from __future__ import annotations
 
+import logging
 import math
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_auc_score
+
+log = logging.getLogger(__name__)
 
 from dislib.eval import embeddings as emb_io
 from dislib.eval.clustering import cluster_candidates, cluster_purity
@@ -152,10 +155,24 @@ def evaluate(
             & ~windows["is_hidden"]
         ).to_numpy()
 
+        # Drop heldout test windows whose labels never appear in train —
+        # the probe can't score them (KW_SAR is UAF_NGOS-only, for example).
+        train_labels = set(windows["label"].to_numpy()[train_mask_probe])
+        heldout_labels_all = windows["label"].to_numpy()[heldout_test_mask]
+        known_heldout_mask = np.isin(heldout_labels_all, list(train_labels))
+        dropped = set(heldout_labels_all[~known_heldout_mask])
+        if dropped:
+            log.warning(
+                "heldout_provider_f1: dropping %d windows with labels unseen in train: %s",
+                (~known_heldout_mask).sum(), sorted(dropped),
+            )
+        heldout_emb_filtered = emb[heldout_test_mask][known_heldout_mask]
+        heldout_labels_filtered = heldout_labels_all[known_heldout_mask]
+
         if (
             train_mask_probe.sum() > 0
             and seen_test_mask.sum() > 0
-            and heldout_test_mask.sum() > 0
+            and known_heldout_mask.sum() > 0
         ):
             try:
                 f1_result = species_probe_f1(
@@ -163,11 +180,11 @@ def evaluate(
                     windows["label"].to_numpy()[train_mask_probe],
                     emb[seen_test_mask],
                     windows["label"].to_numpy()[seen_test_mask],
-                    emb[heldout_test_mask],
-                    windows["label"].to_numpy()[heldout_test_mask],
+                    heldout_emb_filtered,
+                    heldout_labels_filtered,
                     cfg,
                 )
-                result["heldout_provider_f1"] = f1_result  # {"seen_f1": float, "heldout_f1": float}
+                result["heldout_provider_f1"] = f1_result
             except ValueError:
                 result["heldout_provider_f1"] = math.nan
         else:
