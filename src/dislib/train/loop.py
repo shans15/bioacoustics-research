@@ -6,11 +6,15 @@ import math
 from pathlib import Path
 from typing import Any, Callable
 
+import logging
+
 import torch
 from torch import nn
 from torch.utils.data import DataLoader
 
 from dislib.train.schedules import build_scheduler
+
+log = logging.getLogger(__name__)
 
 
 def train(
@@ -68,9 +72,15 @@ def train(
 
         if val_loader is not None and (epoch + 1) % cfg.get("val_every", 1) == 0:
             val_loss = _eval_loss(model, val_loader, loss_fn, device, use_amp)
-            if val_loss < best_val_loss:
+            is_best = val_loss < best_val_loss
+            if is_best:
                 best_val_loss = val_loss
                 _save(model, optimizer, epoch, val_loss, best_ckpt)
+            log.info(
+                "epoch %3d / %d | val_loss %.4f%s",
+                epoch + 1, cfg["epochs"], val_loss,
+                "  ← best" if is_best else "",
+            )
 
     _save(model, optimizer, cfg["epochs"] - 1, math.nan, last_ckpt)
     return best_ckpt if best_ckpt.exists() else last_ckpt
