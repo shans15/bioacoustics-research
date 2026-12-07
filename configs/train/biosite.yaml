@@ -30,7 +30,7 @@ projector:
 
 heads:
   bio:
-    # Positive pair: same event, two INDEPENDENT channel augmentations.
+    # Positive pair: same window, two INDEPENDENT channel augmentations (CDPAM).
     temperature: 0.2
     loss_weight: 1.0
   site:
@@ -46,8 +46,12 @@ decorrelation:
 
 augment:
   time_crop: true
+  # Stronger than simclr.yaml: ±12 dB EQ and ±12 dB gain simulate realistic
+  # inter-hydrophone variation seen across DCLDE 2027 deployments.
   gain_db: 12.0
+  eq_db: 12.0
   random_eq: true
   foreign_noise_mix: true
+  noise_snr_db: 8.0
   specaugment_time_masks: 2
   specaugment_freq_masks: 1

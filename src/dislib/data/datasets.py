@@ -5,7 +5,7 @@ positive-pair rules that define each training objective.
 
 Positive-pair rules (CLAUDE.md section 1):
     * ``simclr`` — two independent channel augmentations of the SAME window.
-    * ``bio``    — same event, two INDEPENDENT channel augmentations -> h_bio.
+    * ``bio``    — same window, two INDEPENDENT channel augmentations -> h_bio (CDPAM). Augmentation draws are independent (seed_a != seed_b), simulating different recording conditions on the same clip.
     * ``site``   — two DIFFERENT events sharing a channel (same deployment, or the
                    same synthetic EQ+noise applied to both) -> h_site.
     * ``cola``   — temporal-proximity positives. OUT OF SCOPE for now; leave stubbed.
@@ -156,10 +156,8 @@ class PairDataset(Dataset):
         ]
         self._dep_of: list[str] = list(self.windows["deployment"])
 
-        self._event_to_indices: dict[str, list[int]] = {}
         self._dep_to_indices: dict[str, list[int]] = {}
         for i in range(self._n):
-            self._event_to_indices.setdefault(self._event_of[i], []).append(i)
             self._dep_to_indices.setdefault(self._dep_of[i], []).append(i)
 
     def __len__(self) -> int:
@@ -176,11 +174,8 @@ class PairDataset(Dataset):
             return idx, idx
 
         if self.mode == "bio":
-            # Same event: a different window of the event if one exists, else itself.
-            mates = [j for j in self._event_to_indices[self._event_of[idx]] if j != idx]
-            if not mates:
-                return idx, idx
-            return idx, int(self._rng(idx, 1).choice(mates))
+            # Same window, two independent channel augmentations (CDPAM content head).
+            return idx, idx
 
         # site: a different event sharing the deployment; else synthetic fallback.
         ev = self._event_of[idx]

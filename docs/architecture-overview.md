@@ -16,7 +16,7 @@ embeddings, each trained with a different contrastive positive-pair rule:
 
 | Head     | Positive pair rule                                                  | Learns               |
 |----------|---------------------------------------------------------------------|----------------------|
-| `h_bio`  | Same event, two *independent* channel augmentations                 | What made the sound  |
+| `h_bio`  | Same window, two *independent* channel augmentations (CDPAM)        | What made the sound  |
 | `h_site` | Two *different* events sharing the same deployment / channel        | How it was recorded  |
 
 **Dataset:** DCLDE 2027 killer whale dataset — ~225k bounding-box annotations, 1.6 TB
@@ -203,21 +203,22 @@ Baselines (Perch, supervised) get per-deployment mean subtraction as site correc
 | `train/schedules.py` | ✅ done (warmup + cosine, step-level) |
 | `train/monitors.py` | ✅ done (knn_monitor, per_dim_std, alignment_uniformity) |
 | `train/loop.py` | ✅ done (generic loop, MPS/CUDA/CPU, AMP, checkpointing) |
-| `models/biosite.py` | 🔲 stub (stage 7) |
-| `losses/decorrelation.py` | 🔲 stub (stage 7) |
-| `eval/clustering.py` | 🔲 stub |
-| `eval/probes.py` | 🔲 stub |
-| `eval/discovery.py` | 🔲 stub |
-| `eval/report.py` | 🔲 stub |
+| `models/biosite.py` | ✅ done (encoder split → h_bio/h_site + two independent ProjectionHeads; dim-mismatch guard) |
+| `losses/decorrelation.py` | ✅ done (cross-covariance penalty; unbiased estimator, scale-invariant λ) |
+| `eval/clustering.py` | ✅ done (HDBSCAN cluster_candidates + cluster_purity per cluster; purity mapped to hidden classes in run_eval) |
+| `eval/probes.py` | ✅ done (species_probe_f1 seen/heldout, provider_leakage 3-fold CV, species_from_site) |
+| `eval/discovery.py` | ✅ done (per-class curves keyed by class name; AUC = trapz/N; ValueError on zero hidden) |
+| `eval/report.py` | ✅ done (write_results: flatten dict metrics, reject arrays, CSV + markdown append) |
+| `eval/run_eval.py` | ✅ fully wired (novelty + clustering + probes + discovery; discovery returns AUC scalars) |
 | `models/perch.py` | 🔲 stub (needs JAX/TF on Colab) |
 | `windows.parquet` | 🔲 not materialised (needs GCS download run) |
 
-**Test suite: 100 tests, 0 failures.**
+**Test suite: 169 tests, 0 failures.**
 
 ### What's needed to get first numbers
 
-1. Run stage 2 download + window build (materialise `windows.parquet` and feature caches)
-2. Run Perch on Colab (stage 3) — no Apple Metal JAX support
-3. Train supervised + SimCLR locally on MPS (stages 4/5) — code ready
-4. Implement `biosite.py` + `decorrelation.py`, train (stage 7)
-5. Implement `probes.py` + `clustering.py`, run `evaluate.py` on all four embedding sets
+1. **Run stage 2** — download audio from GCS, build `windows.parquet` and feature caches (1.6 TB download, the main blocker)
+2. **Run Perch baseline on Colab** (stage 3) — JAX/TF has no Apple Metal support; use `notebooks/03_perch_baseline.ipynb`
+3. **Train supervised + SimCLR locally on MPS** (stages 4/5) — code is complete and ready to run
+4. **Train bio/site model** (stage 7) — `BioSiteModel` + `decorrelation.py` implemented; run `s7_train_biosite.py`
+5. **Run `evaluate.py`** on all four embedding sets — the full metrics pipeline is now wired end-to-end

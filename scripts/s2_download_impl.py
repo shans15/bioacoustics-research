@@ -30,21 +30,34 @@ PROVIDER_FOLDER = {
 
 
 def build_gcs_index(client, providers: list[str]) -> dict[str, str]:
-    """List audio files per provider; return {basename -> full_gcs_key}."""
+    """List audio files per provider folder; return {basename -> full_gcs_key}.
+
+    Multiple providers can share the same bucket subfolder (e.g. JASCO_VFPA and
+    JASCO_VFPA_ONC both map to ``vfpa/``).  Deduplicating the folder set before
+    listing avoids iterating the same prefix twice and double-counting.
+    """
     from dislib.data.gcs import list_blobs
-    index: dict[str, str] = {}
+    # Collect unique (folder, representative_provider) pairs
+    seen_folders: dict[str, str] = {}  # folder -> first provider that uses it
     for prov in providers:
         folder = PROVIDER_FOLDER.get(prov)
         if not folder:
             log.warning("No folder mapping for provider %s, skipping", prov)
-            continue
+        elif folder not in seen_folders:
+            seen_folders[folder] = prov
+
+    index: dict[str, str] = {}
+    for folder, prov in seen_folders.items():
         prefix = GCS_PREFIX + folder + "/"
-        log.info("Indexing %s (gs://%s/%s)", prov, BUCKET, prefix)
+        log.info("Indexing folder %s/ (providers: %s) (gs://%s/%s)",
+                 folder,
+                 [p for p in providers if PROVIDER_FOLDER.get(p) == folder],
+                 BUCKET, prefix)
         for key in list_blobs(BUCKET, prefix, client=client):
             if key.lower().endswith((".flac", ".wav")):
                 basename = key.rsplit("/", 1)[-1]
                 index[basename] = key
-        log.info("  -> %d audio files indexed for %s", sum(1 for k in index), prov)
+        log.info("  -> %d total files indexed so far", len(index))
     log.info("Total indexed: %d unique audio files", len(index))
     return index
 

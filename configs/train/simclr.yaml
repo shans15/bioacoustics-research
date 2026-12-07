@@ -24,10 +24,12 @@ ntxent:
   temperature: 0.2
 
 augment:
-  # Channel-style augmentations (two independent views). NO pitch shift.
+  # Spec-domain augmentations (two independent views). NO pitch shift.
+  # gain_db / eq_db: additive dB offsets on log-mel (equivalent to waveform gain/EQ).
+  # foreign_noise_mix is skipped (not approximated in log-spec domain).
   time_crop: true
   gain_db: 12.0
+  eq_db: 12.0
   random_eq: true
-  foreign_noise_mix: true
   specaugment_time_masks: 2
   specaugment_freq_masks: 1

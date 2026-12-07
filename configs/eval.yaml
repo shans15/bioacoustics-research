@@ -6,8 +6,8 @@ knn:
 
 novelty:
   scores: [knn_distance, max_softmax]   # later: mahalanobis, relative_mahalanobis (out of scope now)
-  near_class: offshore_killer_whale     # mirrors data.yaml hidden_classes.near
-  far_class: unknown_biological         # mirrors data.yaml hidden_classes.far
+  near_class: KW_OKW                    # offshore killer whale (stage-1 confirmed)
+  far_class: UndBio                     # unknown biological (stage-1 confirmed)
 
 hdbscan:
   min_cluster_size: 25
@@ -35,5 +35,5 @@ metrics:
   - discovery_curve
 
 report:
-  results_dir: results
-  summary_md: results/summary.md
+  results_dir: outputs/results
+  summary_md: outputs/results/summary.md
