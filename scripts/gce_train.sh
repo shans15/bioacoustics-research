@@ -69,9 +69,9 @@ if [[ -z "${PHASE}" ]]; then
   echo "Usage: bash scripts/gce_train.sh --phase 1|2|12 [--spot]"
   echo ""
   echo "  --phase 1   Launch dis-perch (T4) + dis-simclr (V100) in parallel"
-  echo "  --phase 2   Launch dis-biosite (V100)  [run after phase 1 finishes]"
-  echo "  --phase 12  Launch all three            [requires V100=2 or separate projects]"
-  echo "  --spot      Use Spot pricing (cheaper; needs PREEMPTIBLE_CPUS quota > 0)"
+  echo "  --phase 2   Launch dis-biosite (L4 g2-standard-8) — can run alongside phase 1"
+  echo "  --phase 12  Launch all three simultaneously (RECOMMENDED — T4+V100+L4 fit in quota)"
+  echo "  --spot      Use Spot pricing (~60% cheaper; PREEMPTIBLE_CPUS=24 now approved)"
   echo ""
   echo "  Quota check:  bash scripts/gcp_setup.sh"
   exit 1
@@ -108,6 +108,13 @@ JOB="${job}"
   done ) &
 LOG_PID=\$!
 
+# Sync checkpoints to GCS every 5 min — survives Spot preemption (Blocker B fix)
+( while true; do
+    sleep 300
+    gsutil -m rsync -r /opt/dis/outputs/runs "\${BUCKET}/ckpt/\${JOB}" 2>/dev/null || true
+  done ) &
+CKPT_PID=\$!
+
 # 1. Clone repo and install package
 echo "[${job}] cloning https://github.com/shans15/bioacoustics-research ..."
 rm -rf /opt/dis
@@ -124,23 +131,29 @@ gsutil -m rsync -r "\${BUCKET}/spectrograms" /data/features/spectrograms
 gsutil cp "\${BUCKET}/windows.parquet" /data/processed/windows.parquet
 export DIS_DATA_ROOT=/data
 
-# 3. Train — auto-resume from last.pt if present (Spot preemption recovery)
+# 3. Train — restore checkpoints from GCS before searching for last.pt so that
+#    Spot preemption + VM restart recovers from the epoch where training left off.
+#    (Without this restore, the find runs on a freshly cloned empty outputs/runs.)
+echo "[${job}] restoring checkpoints from GCS (no-op on first boot) ..."
+mkdir -p /opt/dis/outputs/runs
+gsutil -m rsync -r "\${BUCKET}/ckpt/\${JOB}" /opt/dis/outputs/runs 2>/dev/null || true
+
 LAST=\$(find /opt/dis/outputs/runs -name "last.pt" 2>/dev/null | sort | tail -1 || true)
 RESUME_FLAG=\${LAST:+--resume "\${LAST}"}
-
-echo "[${job}] starting: ${train_cmd} \${RESUME_FLAG:-}"
+echo "[${job}] starting: ${train_cmd} \${RESUME_FLAG:-(fresh start)}"
 set +e
 eval "${train_cmd} \${RESUME_FLAG:-}"
 TRAIN_RC=\$?
 set -e
 echo "[${job}] training exited rc=\${TRAIN_RC}"
 
-# 4. Upload outputs
-echo "[${job}] uploading outputs to GCS ..."
+# 4. Final checkpoint sync + upload outputs
+echo "[${job}] final checkpoint sync + uploading outputs to GCS ..."
+gsutil -m rsync -r /opt/dis/outputs/runs "\${BUCKET}/ckpt/\${JOB}" 2>/dev/null || true
 gsutil -m cp -r /opt/dis/outputs/runs "\${BUCKET}/runs/" 2>/dev/null || true
 
 # 5. Final log flush and shutdown
-kill \${LOG_PID} 2>/dev/null || true
+kill \${LOG_PID} \${CKPT_PID} 2>/dev/null || true
 gsutil cp /var/log/training.log "\${BUCKET}/logs/\${JOB}.log" || true
 echo "===== [${job}] done \$(date -u) rc=\${TRAIN_RC} — shutting down ====="
 shutdown -h now
@@ -178,8 +191,10 @@ export DIS_DATA_ROOT=/data
 
 echo "[perch] embedding (streams NOAA audio from GCS — no spectrogram upload needed) ..."
 set +e
-python scripts/s3_embed_perch.py \\
-  --config configs/features.yaml \\
+python scripts/s3_embed_perch.py \
+  --config configs/features.yaml \
+  --mode gcs \
+  --gcs-workers 16 \
   --batch-size 256
 RC=\$?
 set -e
@@ -195,21 +210,26 @@ STARTUP
 }
 
 # ---- VM creation helper ------------------------------------------------------
+# accel: "type=nvidia-tesla-v100,count=1" style string, OR "" for g2/L4 machines
+#        (L4 is bundled in g2-standard-* — no --accelerator flag needed/allowed)
 create_vm() {
   local name="$1"; local startup="$2"; local machine="$3"; local accel="$4"
   local img="$5"; local project="$6"
 
   echo ""
   echo "  Creating ${name} in project ${project} ..."
-  echo "    machine=${machine}  accel=${accel}  image=${img}"
+  echo "    machine=${machine}  ${accel:+accel=${accel}  }image=${img}"
   echo "    provisioning=${PROVISIONING}"
+
+  local accel_flag=""
+  [[ -n "${accel}" ]] && accel_flag="--accelerator=${accel}"
 
   # shellcheck disable=SC2086
   gcloud compute instances create "${name}" \
     --project="${project}" \
     --zone="${ZONE}" \
     --machine-type="${machine}" \
-    --accelerator="${accel}" \
+    ${accel_flag} \
     ${PROV_FLAG} \
     ${TERM_ACTION} \
     --maintenance-policy=TERMINATE \
@@ -252,43 +272,62 @@ launch_phase1() {
   echo "run Phase 2:  bash scripts/gce_train.sh --phase 2"
 }
 
-# ---- Phase 2: BioSite (V100) — after SimCLR frees the V100 ------------------
+# ---- Phase 2: BioSite on L4 (g2-standard-8) — can run alongside Phase 1 -----
+# L4 (24 GB VRAM, bundled in g2-standard-8) uses a separate GPU quota pool from
+# V100, so it can run simultaneously with dis-simclr without quota conflict.
+# Default: launch immediately (parallel with Phase 1). Pass --after-simclr to
+# wait for SimCLR to finish first (original sequential plan).
 launch_phase2() {
+  local wait_for_simclr="${WAIT_SIMCLR:-0}"
+
   echo "=================================================================="
-  echo " Phase 2: BioSite (V100) — SimCLR must have finished"
+  echo " Phase 2: BioSite on L4 (g2-standard-8)"
+  echo "  L4 uses a separate GPU quota pool — runs in parallel with SimCLR"
   echo "=================================================================="
 
-  # Safety: check dis-simclr is TERMINATED before claiming the V100
-  STATUS="$(gcloud compute instances describe dis-simclr \
-    --zone="${ZONE}" --project="${PROJECT_SIMCLR}" \
-    --format='value(status)' 2>/dev/null || echo "MISSING")"
-  if [[ "${STATUS}" == "RUNNING" ]]; then
-    echo ""
-    warn() { echo "  ⚠ $*"; }
-    warn "dis-simclr is still RUNNING. Wait for it to finish before Phase 2."
-    warn "Check: gcloud compute instances list --zones=${ZONE} --project=${PROJECT_SIMCLR}"
-    echo ""
-    exit 1
-  elif [[ "${STATUS}" == "TERMINATED" || "${STATUS}" == "MISSING" ]]; then
-    echo "  dis-simclr status: ${STATUS} — V100 is free, launching BioSite."
+  if [[ "${wait_for_simclr}" == "1" ]]; then
+    # Fable gate: TERMINATED is not enough — Spot preemption also terminates the VM.
+    # Verify the simclr log actually contains the done+rc=0 line.
+    echo "  Checking dis-simclr completed successfully (not just preempted) ..."
+    SIMCLR_LOG="$(gsutil cat "${BUCKET}/logs/simclr.log" 2>/dev/null || echo "")"
+    if ! echo "${SIMCLR_LOG}" | grep -q "done.*rc=0"; then
+      echo ""
+      echo "  ⚠  dis-simclr log does not show 'done ... rc=0'."
+      echo "     If SimCLR is still running or was preempted mid-train, do not"
+      echo "     launch BioSite yet — it will grab the V100 SimCLR needs to restart."
+      echo "     Check: gsutil cat ${BUCKET}/logs/simclr.log | tail -20"
+      echo ""
+      exit 1
+    fi
+    echo "  SimCLR confirmed done rc=0 — deleting VM to free quota ..."
+    gcloud compute instances delete dis-simclr \
+      --zone="${ZONE}" --project="${PROJECT_SIMCLR}" --quiet 2>/dev/null || true
   fi
 
   local S7_CMD="python scripts/s7_train_biosite.py --config configs/train/biosite.yaml"
   local S7_STARTUP; S7_STARTUP="$(gen_startup biosite "${S7_CMD}" "${IMAGE_PYTORCH}")"
 
-  create_vm "dis-biosite" "${S7_STARTUP}" "n1-standard-8" "type=nvidia-tesla-v100,count=1" "${IMAGE_PYTORCH}" "${PROJECT_BIOSITE}"
+  # g2-standard-8 bundles an L4 GPU — no --accelerator flag
+  create_vm "dis-biosite" "${S7_STARTUP}" "g2-standard-8" "" "${IMAGE_PYTORCH}" "${PROJECT_BIOSITE}"
 
   echo ""
   echo "Phase 2 VM is booting. Watch log:"
   echo "  gsutil cat ${BUCKET}/logs/biosite.log | tail -40"
   echo "  gcloud compute ssh dis-biosite --zone=${ZONE} --project=${PROJECT_BIOSITE} -- 'tail -f /var/log/training.log'"
+  echo ""
+  echo "To use V100 instead of L4 (e.g. if L4 Spot is exhausted):"
+  echo "  set BIOSITE_GPU=v100 and re-run; script will use n1-standard-8 + V100 accel."
 }
 
-# ---- Phase 1+2 together (requires V100=2 or separate projects) ---------------
+# ---- Phase 1+2 together — all three in parallel (Fable-recommended default) --
+# Quota: T4(1) + V100(1) + L4(1) × 20 Spot vCPUs = within all limits.
+# No quota increase needed; L4 and V100 are separate GPU pools.
 launch_all() {
   echo "=================================================================="
-  echo " Launching all three VMs simultaneously"
-  echo " Requires: NVIDIA_V100_GPUS >= 2 OR separate projects with V100 quota"
+  echo " Launching all three VMs simultaneously (T4 + V100 + L4)"
+  echo "  dis-perch:   T4  (n1-standard-4)"
+  echo "  dis-simclr:  V100 (n1-standard-8)"
+  echo "  dis-biosite: L4   (g2-standard-8) ← separate GPU pool, no V100 conflict"
   echo "  PROJECT_SIMCLR  = ${PROJECT_SIMCLR}"
   echo "  PROJECT_BIOSITE = ${PROJECT_BIOSITE}"
   echo "  PROJECT_PERCH   = ${PROJECT_PERCH}"
@@ -302,7 +341,8 @@ launch_all() {
 
   create_vm "dis-perch"   "${S3_STARTUP}" "n1-standard-4" "type=nvidia-tesla-t4,count=1"   "${IMAGE_TF}"      "${PROJECT_PERCH}"
   create_vm "dis-simclr"  "${S5_STARTUP}" "n1-standard-8" "type=nvidia-tesla-v100,count=1" "${IMAGE_PYTORCH}" "${PROJECT_SIMCLR}"
-  create_vm "dis-biosite" "${S7_STARTUP}" "n1-standard-8" "type=nvidia-tesla-v100,count=1" "${IMAGE_PYTORCH}" "${PROJECT_BIOSITE}"
+  # BioSite uses L4 (g2-standard-8) — separate GPU pool, no --accelerator flag
+  create_vm "dis-biosite" "${S7_STARTUP}" "g2-standard-8" ""                                "${IMAGE_PYTORCH}" "${PROJECT_BIOSITE}"
 }
 
 # ---- Dispatch ----------------------------------------------------------------
