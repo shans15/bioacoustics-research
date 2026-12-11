@@ -130,10 +130,13 @@ def _augment_spec(
     never moved, so the no-pitch-shift invariant (CLAUDE.md §10) holds.
     """
     spec = spec.copy()
-    # Gain: uniform dB offset (equivalent to amplitude gain on the waveform)
+    # Per-mel-bin gain: each frequency band gets an independent amplitude shift.
+    # A scalar offset would be cancelled by the ResNet's input BatchNorm (BN subtracts
+    # the spatial mean); a per-bin draw creates spatially varying signal that BN cannot
+    # fully remove — the per-bin deviation survives after mean subtraction.
     gain_db = float(aug_cfg.get("gain_db", 0.0))
     if gain_db > 0.0:
-        spec += float(rng.uniform(-gain_db, gain_db))
+        spec += rng.uniform(-gain_db, gain_db, size=(spec.shape[0], 1))
     # EQ: smooth per-mel-bin offset interpolated from n_points control points
     eq_db = float(aug_cfg.get("eq_db", 0.0))
     if aug_cfg.get("random_eq", False) and eq_db > 0.0:

@@ -1,6 +1,6 @@
 # Paper Notes — Known Limitations & Method Deviations
 
-## Gain Augmentation Cancelled by BatchNorm (Methods deviation)
+## Gain Augmentation — Fixed (Per-Bin Gain, commit after db8262d)
 
 **What the paper claims:** The channel augmentation model simulates inter-hydrophone
 recording variation using ±12 dB gain shifts and structured EQ (5-point
@@ -13,13 +13,11 @@ stem, which subtracts the spatial mean across all mel bins × time frames. A
 scalar offset on a log-mel is equivalent to a constant shift on every pixel of
 the input image — BatchNorm cancels it exactly.
 
-**Why it can't be fixed before the paper deadline:** The fix requires either
-(a) switching the entire spectrogram-domain augmentation path to waveform-domain
-(where multiplicative gain on the waveform survives as a spatially varying
-per-band change after log-mel conversion), or (b) replacing the global scalar
-gain with per-band random gain — which is functionally identical to the EQ
-augmentation already applied. Both options require re-caching features or
-rewriting the collate function and re-running all training jobs.
+**Status: FIXED.** The scalar gain was replaced with a per-mel-bin gain draw
+(`rng.uniform(-gain_db, gain_db, size=(n_mels, 1))`) in both `_augment_spec`
+and `_apply_channel_only` in `s7_train_biosite.py`, and in `_augment_spec` in
+`s5_train_simclr.py`. No re-caching required — the fix is in the collate
+function that runs at training time.
 
 **What does survive:** The **EQ augmentation** (`eq_db=12.0`, 5-point
 `np.interp` curve applied per mel bin) creates a spatially varying per-band
@@ -53,12 +51,10 @@ masking, contributing to bio view diversity independent of the channel model.
   full waveform-domain augmentation).
 - If h_bio AUROC is close to SimCLR, this limitation is the first ablation to investigate.
 
-**Future fix:** In `scripts/s7_train_biosite.py`, the `_augment_spec` function
-applies `spec += float(rng.uniform(-gain_db, gain_db))`. Replacing this with
-per-band gain — `spec += rng.uniform(-gain_db, gain_db, size=(n_mels, 1))` —
-would produce a spatially varying pattern that BatchNorm cannot fully cancel.
-This is equivalent to adding another random EQ curve and can be done in a
-one-line change, but requires re-running all training jobs from scratch.
+**Combined channel model after fix:** Each view now receives (1) per-bin random
+gain ±12 dB (spatially varying, partially survives BN), (2) smooth 5-point EQ
+tilt ±12 dB (smooth frequency envelope), and (3) SpecAugment masks. Together
+these create a richer channel signature than EQ alone.
 
 ---
 

@@ -133,14 +133,18 @@ def _augment_spec(
     aug_cfg: dict[str, Any],
     rng: np.random.Generator,
 ) -> np.ndarray:
-    """Apply gain + per-band EQ + SpecAugment to a dB-scale log-mel spectrogram."""
+    """Apply per-bin gain + per-band EQ + SpecAugment to a dB-scale log-mel spectrogram."""
     # NOTE: foreign_noise_mix is not supported here — this function operates on
     # pre-cached log-mel spectrograms. Noise mixing is waveform-domain and must
     # happen before caching. aug_cfg["foreign_noise_mix"] is intentionally ignored.
     spec = spec.copy()
+    # Per-mel-bin gain: each frequency band gets an independent amplitude shift.
+    # A scalar offset would be cancelled by the ResNet's input BatchNorm (BN subtracts
+    # the spatial mean); a per-bin draw creates spatially varying signal that BN cannot
+    # fully remove — the per-bin deviation survives after mean subtraction.
     gain_db = float(aug_cfg.get("gain_db", 0.0))
     if gain_db > 0.0:
-        spec += float(rng.uniform(-gain_db, gain_db))
+        spec += rng.uniform(-gain_db, gain_db, size=(spec.shape[0], 1))
     eq_db = float(aug_cfg.get("eq_db", 0.0))
     if aug_cfg.get("random_eq", False) and eq_db > 0.0:
         n_mels = spec.shape[0]
@@ -261,11 +265,13 @@ def _apply_channel_only(
     aug_cfg: dict[str, Any],
     rng: np.random.Generator,
 ) -> np.ndarray:
-    """Apply gain + EQ only (no SpecAugment) — the shared 'channel' component."""
+    """Apply per-bin gain + EQ only (no SpecAugment) — the shared 'channel' component."""
     spec = spec.copy()
+    # Per-mel-bin gain — same fix as in _augment_spec; must match so that site pairs
+    # share a consistent, non-trivial channel signature (not just a cancelled scalar).
     gain_db = float(aug_cfg.get("gain_db", 0.0))
     if gain_db > 0.0:
-        spec += float(rng.uniform(-gain_db, gain_db))
+        spec += rng.uniform(-gain_db, gain_db, size=(spec.shape[0], 1))
     eq_db = float(aug_cfg.get("eq_db", 0.0))
     if aug_cfg.get("random_eq", False) and eq_db > 0.0:
         n_mels = spec.shape[0]
