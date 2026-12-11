@@ -18,7 +18,13 @@ set -euo pipefail
 
 BUCKET="gs://dis-bioacoustics"
 ZONE="us-central1-a"
-PROJECT="${YOUR_PROJECT_ID:-YOUR_PROJECT_ID}"
+# Three separate projects — set these env vars before running:
+#   export PROJECT_SIMCLR=dis-simclr-project
+#   export PROJECT_BIOSITE=dis-biosite-project
+#   export PROJECT_PERCH=dis-perch-project
+PROJECT_SIMCLR="${PROJECT_SIMCLR:-dis-simclr-project}"
+PROJECT_BIOSITE="${PROJECT_BIOSITE:-dis-biosite-project}"
+PROJECT_PERCH="${PROJECT_PERCH:-dis-perch-project}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUN="${RUN:-0}"   # set RUN=1 to actually execute phases 1–2; default is dry print
 
@@ -26,12 +32,15 @@ run() { echo "+ $*"; if [[ "${RUN}" == "1" ]]; then "$@"; fi; }
 
 cat <<'BANNER'
 ============================================================================
- PHASE 0 — one-time prerequisites (do these once)
+ PHASE 0 — one-time prerequisites (do these once per project)
 ============================================================================
   gcloud auth login
-  gcloud config set project YOUR_PROJECT_ID
-  gcloud services enable compute.googleapis.com storage.googleapis.com
-  # Kaggle: upload windows.parquet as a Dataset OR ensure the repo ships it.
+  # Create the three projects in GCP Console, then:
+  export PROJECT_SIMCLR=<your-simclr-project-id>
+  export PROJECT_BIOSITE=<your-biosite-project-id>
+  export PROJECT_PERCH=<your-perch-project-id>
+  # gce_train.sh will enable APIs and create VMs in each project automatically.
+  # The GCS bucket lives in PROJECT_SIMCLR; all three VMs share it via storage-full scope.
 ----------------------------------------------------------------------------
 BANNER
 
@@ -102,7 +111,9 @@ cat <<RETR
   #   ${REPO_ROOT}/data/embeddings/perch.npz
 
   # Clean up the VMs if they didn't already self-delete (they only STOP):
-  gcloud compute instances delete dis-simclr dis-biosite --zone=${ZONE} --quiet
+  gcloud compute instances delete dis-simclr  --zone=${ZONE} --project=${PROJECT_SIMCLR}  --quiet
+  gcloud compute instances delete dis-biosite --zone=${ZONE} --project=${PROJECT_BIOSITE} --quiet
+  gcloud compute instances delete dis-perch   --zone=${ZONE} --project=${PROJECT_PERCH}   --quiet
 RETR
 
 # ----------------------------------------------------------------------------

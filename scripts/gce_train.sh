@@ -1,47 +1,58 @@
 #!/usr/bin/env bash
-# Create TWO V100 Spot VMs that train S5 (SimCLR) and S7 (BioSite) in parallel.
+# Launch three GCP Spot VMs across three separate GCP projects — one per job.
 #
-# Each VM boots the Deep Learning PyTorch image (CUDA + PyTorch preinstalled),
-# runs a startup-script that: clones the repo, installs deps, pulls spectrograms
-# + windows.parquet from GCS, trains, then uploads the run dir back to GCS and
-# shuts itself down to stop billing.
+#  dis-simclr-project  → n1-standard-8 + V100   S5 SimCLR   (~6–10 h, ~$0.90/hr)
+#  dis-biosite-project → n1-standard-8 + V100   S7 BioSite  (~8–14 h, ~$0.90/hr)
+#  dis-perch-project   → n1-standard-4 + T4     S3 Perch    (~1–3 h,  ~$0.35/hr)
 #
-# Prerequisites (run scripts/upload_to_gcs.sh first):
+# Separate projects = independent billing, quota, and teardown.
+# Shared GCS bucket (dis-bioacoustics) in dis-simclr-project; all three VMs
+# read/write it via their storage-full scope.
+#
+# Repo: https://github.com/shans15/bioacoustics-research
+#
+# Prerequisites (run scripts/upload_to_gcs.sh first for SimCLR + BioSite data):
 #   gs://dis-bioacoustics/spectrograms/   (17 GB shards)
 #   gs://dis-bioacoustics/windows.parquet
 #
-# The startup-script runs as ROOT. Repo is cloned to /opt/dis-bioacoustics.
-# Data is staged under /data. Logs stream to /var/log/training.log and are also
-# mirrored to gs://dis-bioacoustics/logs/<job>.log while running.
+# On Spot preemption the VM STOPs (not deletes). Re-run this script — the startup
+# script auto-detects last.pt and passes --resume; training continues from last epoch.
 #
-# Spot VMs can be preempted. On preemption the VM STOPS (not deletes), so you can
-# restart it; but training restarts from scratch (no mid-run checkpoint resume).
-# V100 Spot in us-central1-a is usually reliable for a few-hour run.
-#
-# Estimated time:  S5 ~6–10 h, S7 ~8–14 h on one V100 (150 epochs each).
-# Estimated cost:  n1-standard-8 + 1×V100 Spot ≈ $0.90/hr → ~$6–13 per VM per run.
-#
-# Usage (from repo root, on the local Mac):
-#   export YOUR_PROJECT_ID=my-gcp-project      # or edit PROJECT below
+# Usage:
+#   # Set your three project IDs (create them in GCP Console first):
+#   export PROJECT_SIMCLR=dis-simclr-project
+#   export PROJECT_BIOSITE=dis-biosite-project
+#   export PROJECT_PERCH=dis-perch-project
 #   bash scripts/gce_train.sh
 set -euo pipefail
 
-# ---- Config ------------------------------------------------------------------
-PROJECT="${YOUR_PROJECT_ID:-YOUR_PROJECT_ID}"
-ZONE="us-central1-a"                 # good V100 availability
-BUCKET="gs://dis-bioacoustics"
-REPO_URL="https://github.com/YOUR_GITHUB_USER/dis-bioacoustics.git"   # <-- replace
+# ---- Per-job project IDs (fill these in) ------------------------------------
+PROJECT_SIMCLR="${PROJECT_SIMCLR:-dis-simclr-project}"
+PROJECT_BIOSITE="${PROJECT_BIOSITE:-dis-biosite-project}"
+PROJECT_PERCH="${PROJECT_PERCH:-dis-perch-project}"
+
+ZONE="us-central1-a"
+BUCKET="gs://dis-bioacoustics"           # lives in PROJECT_SIMCLR
+REPO_URL="https://github.com/shans15/bioacoustics-research.git"
 REPO_BRANCH="main"
-MACHINE_TYPE="n1-standard-8"
-IMAGE_FAMILY="pytorch-latest-gpu"
 IMAGE_PROJECT="deeplearning-platform-release"
 DISK_SIZE="100GB"
 
-if [[ "${PROJECT}" == "YOUR_PROJECT_ID" ]]; then
-  echo "ERROR: set YOUR_PROJECT_ID env var or edit PROJECT in this script." >&2
-  exit 1
-fi
-gcloud config set project "${PROJECT}" >/dev/null
+for var in PROJECT_SIMCLR PROJECT_BIOSITE PROJECT_PERCH; do
+  val="${!var}"
+  if [[ "${val}" == *"-project" && "${val}" == dis-*-project ]]; then
+    echo "WARNING: ${var}=${val} looks like the placeholder. Edit the values above or"
+    echo "         set the env vars before running. Continuing anyway — gcloud will"
+    echo "         error if the project does not exist."
+  fi
+done
+
+# Enable required APIs in each project (idempotent — safe to re-run)
+for proj in "${PROJECT_SIMCLR}" "${PROJECT_BIOSITE}" "${PROJECT_PERCH}"; do
+  echo "Enabling Compute + Storage APIs in ${proj} ..."
+  gcloud services enable compute.googleapis.com storage.googleapis.com \
+    --project="${proj}" --quiet 2>/dev/null || true
+done
 
 # ---- Startup-script generator ------------------------------------------------
 # $1 = job tag (simclr|biosite), $2 = training command (runs from repo root).
@@ -159,9 +170,10 @@ STARTUP
 
 create_vm() {
   local name="$1"; local startup_file="$2"; local machine="$3"; local accel="$4"
-  local img_family="$5"; local img_proj="$6"
-  echo "Creating ${name} ..."
+  local img_family="$5"; local img_proj="$6"; local project="$7"
+  echo "Creating ${name} in project ${project} ..."
   gcloud compute instances create "${name}" \
+    --project="${project}" \
     --zone="${ZONE}" \
     --machine-type="${machine}" \
     --accelerator="${accel}" \
@@ -179,16 +191,16 @@ create_vm() {
 
 STARTUP_S3="$(gen_startup_perch)"
 
-# ---- Create all three VMs ----------------------------------------------------
+# ---- Create all three VMs — one per project ----------------------------------
 echo "=================================================================="
-echo " Launching three Spot VMs in ${ZONE} (project ${PROJECT})"
-echo "  dis-simclr  : n1-standard-8 + V100  (~6–10 h, ~\$0.90/hr)"
-echo "  dis-biosite : n1-standard-8 + V100  (~8–14 h, ~\$0.90/hr)"
-echo "  dis-perch   : n1-standard-4 + T4    (~1–3 h,  ~\$0.35/hr)"
+echo " Launching three Spot VMs in ${ZONE}"
+echo "  dis-simclr  → ${PROJECT_SIMCLR}   n1-standard-8 + V100  (~6–10 h, ~\$0.90/hr)"
+echo "  dis-biosite → ${PROJECT_BIOSITE}  n1-standard-8 + V100  (~8–14 h, ~\$0.90/hr)"
+echo "  dis-perch   → ${PROJECT_PERCH}    n1-standard-4 + T4    (~1–3 h,  ~\$0.35/hr)"
 echo "=================================================================="
-create_vm "dis-simclr"  "${STARTUP_S5}" "n1-standard-8" "type=nvidia-tesla-v100,count=1" "${IMAGE_FAMILY}" "${IMAGE_PROJECT}"
-create_vm "dis-biosite" "${STARTUP_S7}" "n1-standard-8" "type=nvidia-tesla-v100,count=1" "${IMAGE_FAMILY}" "${IMAGE_PROJECT}"
-create_vm "dis-perch"   "${STARTUP_S3}" "n1-standard-4" "type=nvidia-tesla-t4,count=1"   "tf-latest-gpu"   "${IMAGE_PROJECT}"
+create_vm "dis-simclr"  "${STARTUP_S5}" "n1-standard-8" "type=nvidia-tesla-v100,count=1" "${IMAGE_FAMILY}" "${IMAGE_PROJECT}" "${PROJECT_SIMCLR}"
+create_vm "dis-biosite" "${STARTUP_S7}" "n1-standard-8" "type=nvidia-tesla-v100,count=1" "${IMAGE_FAMILY}" "${IMAGE_PROJECT}" "${PROJECT_BIOSITE}"
+create_vm "dis-perch"   "${STARTUP_S3}" "n1-standard-4" "type=nvidia-tesla-t4,count=1"   "tf-latest-gpu"   "${IMAGE_PROJECT}" "${PROJECT_PERCH}"
 
 echo ""
 echo "All three VMs are booting. They self-terminate when done."
