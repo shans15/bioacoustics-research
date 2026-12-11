@@ -38,8 +38,8 @@ BUCKET="gs://dis-bioacoustics"
 REPO_URL="https://github.com/shans15/bioacoustics-research.git"
 REPO_BRANCH="main"
 IMAGE_PROJECT="deeplearning-platform-release"
-IMAGE_PYTORCH="pytorch-latest-gpu"    # CUDA + PyTorch pre-installed
-IMAGE_TF="tf-latest-gpu"              # TF/JAX for Perch
+IMAGE_PYTORCH="pytorch-2-9-cu129-ubuntu-2204-nvidia-580"   # CUDA 12.9 + PyTorch 2.9
+IMAGE_TF="${IMAGE_PYTORCH}"   # TF image family removed; Perch installs JAX via pip
 DISK_SIZE="100GB"
 
 # ---- Arg parsing -------------------------------------------------------------
