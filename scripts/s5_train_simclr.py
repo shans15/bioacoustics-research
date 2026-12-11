@@ -169,6 +169,11 @@ class SimCLRDataset(Dataset):
         self._index = index
         self._aug = aug_cfg
         self._seed = seed
+        self._epoch = 0
+
+    def set_epoch(self, epoch: int) -> None:
+        """Update epoch so __getitem__ generates fresh augmentation seeds each epoch."""
+        self._epoch = epoch
 
     def __len__(self) -> int:
         return len(self._df)
@@ -176,8 +181,8 @@ class SimCLRDataset(Dataset):
     def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor]:
         wid = self._df.iloc[idx]["window_id"]
         spec = self._index.get(wid)  # [F, T] float32, dB scale
-        rng_a = np.random.default_rng((self._seed, idx, 0))
-        rng_b = np.random.default_rng((self._seed, idx, 1))
+        rng_a = np.random.default_rng((self._seed, self._epoch, idx, 0))
+        rng_b = np.random.default_rng((self._seed, self._epoch, idx, 1))
         view_a = torch.as_tensor(_augment_spec(spec, self._aug, rng_a)).unsqueeze(0)
         view_b = torch.as_tensor(_augment_spec(spec, self._aug, rng_b)).unsqueeze(0)
         return view_a, view_b
@@ -370,7 +375,7 @@ def main() -> None:
         model, train_loader, val_loader, loss_fn, cfg, run_dir,
         index=index, train_df=train_df, val_df=val_df,
         class_to_idx=class_to_idx, monitor_every=monitor_every,
-        train_sampler=train_sampler,
+        train_sampler=train_sampler, train_ds=train_ds,
     )
     log.info("Done. Best checkpoint: %s", best_ckpt)
 
@@ -389,6 +394,7 @@ def _train_with_monitor(
     class_to_idx: dict[str, int],
     monitor_every: int,
     train_sampler: ShardSortedSampler,
+    train_ds: "SimCLRDataset",
 ) -> Path:
     """Train loop with periodic kNN monitor injected between epochs."""
     import math
@@ -414,6 +420,7 @@ def _train_with_monitor(
 
     for epoch in range(cfg["epochs"]):
         train_sampler.set_epoch(epoch)
+        train_ds.set_epoch(epoch)
         model.train()
         for batch in train_loader:
             batch = _to_device(batch, device)

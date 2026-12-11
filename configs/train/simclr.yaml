@@ -4,14 +4,14 @@ defaults:
   features: configs/features.yaml
 
 seed: 0
-epochs: 100
+epochs: 150
 batch_size: 256
 optimizer: adamw
 lr: 1.0e-3
 weight_decay: 1.0e-6
 scheduler: cosine
 warmup_epochs: 5
-amp: true
+amp: false  # match biosite.yaml; AMP in SimCLR + no AMP in BioSite is an unfair comparison
 
 num_workers: 8
 knn_monitor_every: 5        # train/monitors.py kNN monitor cadence
@@ -21,7 +21,7 @@ projector:
   out_dim: 128
 
 ntxent:
-  temperature: 0.2
+  temperature: 0.5  # match biosite.yaml; 0.2 gave SimCLR an unfair advantage over BioSite
 
 augment:
   # Spec-domain augmentations (two independent views). NO pitch shift.

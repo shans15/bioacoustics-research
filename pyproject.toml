@@ -40,10 +40,12 @@ dev = [
     "ruff",
     "jupyter",
 ]
-# Perch 2.0 deps. Do NOT guess the loading code — see src/dis/models/perch.py
-# and follow the current Perch / perch-hoplite README.
+# Perch 2.0 deps. TF must be >=2.13 for the SavedModel signatures API used in
+# src/dislib/models/perch.py. kagglehub handles model download + local caching.
+# Set KAGGLE_API_TOKEN before importing kagglehub (see perch.py docstring).
 perch = [
-    # placeholder — pin per the Perch / perch-hoplite install instructions
+    "tensorflow>=2.13",
+    "kagglehub",
 ]
 
 [tool.setuptools.packages.find]

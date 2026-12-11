@@ -61,25 +61,51 @@ def read_embeddings(path: str | Path) -> tuple[np.ndarray, np.ndarray, dict[str,
     return window_id, emb, meta
 
 
-def check_alignment(window_id: np.ndarray, windows: pd.DataFrame) -> None:
-    """Assert embedding rows align with the window table by ``window_id``.
+def check_alignment(
+    window_id: np.ndarray,
+    windows: pd.DataFrame,
+    allow_subset: bool = True,
+) -> np.ndarray:
+    """Check embedding rows align with the window table; return a row-index mapping.
 
-    Order is significant: row i of the embedding must correspond to row i of
-    the window table. Raises on length mismatch or any id difference.
+    When ``allow_subset=True`` (default), the embeddings file may cover fewer rows
+    than the window table — useful for encoders that cannot process every audio file
+    (e.g. Perch when source files are absent from the public GCS bucket). Every id
+    in ``window_id`` must still exist in the table; unknown ids are always an error.
+
+    When ``allow_subset=False``, strict full-coverage equality is required.
 
     Args:
-        window_id: String array from the embedding file.
+        window_id: String array from the embedding file, shape ``[K]``.
         windows: The frozen window table (``windows.parquet``).
+        allow_subset: If True, allow K < N (default True).
+
+    Returns:
+        Integer array of shape ``[K]`` where ``result[i]`` is the row index in
+        ``windows`` that corresponds to ``window_id[i]``. Use as:
+        ``windows.iloc[result].reset_index(drop=True)`` to get the aligned subset.
 
     Raises:
-        ValueError: If lengths differ or any id is out of order / missing.
+        ValueError: If any embedding window_id is absent from the table, or if
+            ``allow_subset=False`` and coverage is incomplete.
     """
-    expected = windows["window_id"].to_numpy().astype(str)
-    if len(window_id) != len(expected):
+    window_id = np.asarray(window_id, dtype=str)
+    table_wids = windows["window_id"].to_numpy().astype(str)
+
+    table_lookup: dict[str, int] = {wid: i for i, wid in enumerate(table_wids)}
+
+    unknown = [w for w in window_id if w not in table_lookup]
+    if unknown:
         raise ValueError(
-            f"embedding has {len(window_id)} rows but window table has {len(expected)}"
+            f"{len(unknown)} embedding window_ids not found in window table "
+            f"(first 3: {unknown[:3]})"
         )
-    if not np.array_equal(window_id, expected):
+
+    if not allow_subset and len(window_id) < len(table_wids):
         raise ValueError(
-            "window_id arrays do not match element-wise — reordered or missing ids"
+            f"embeddings cover {len(window_id)}/{len(table_wids)} rows "
+            f"({len(table_wids) - len(window_id)} missing); "
+            f"pass allow_subset=True to permit subsets"
         )
+
+    return np.array([table_lookup[w] for w in window_id], dtype=np.intp)

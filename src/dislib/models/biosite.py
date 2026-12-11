@@ -78,6 +78,7 @@ class BioSiteModel(nn.Module):
 
         self.proj_bio = ProjectionHead(self.bio_dim, hidden_dim, out_dim)
         self.proj_site = ProjectionHead(self.site_dim, hidden_dim, out_dim)
+        self.bn = nn.BatchNorm1d(self.bio_dim + self.site_dim)
 
     def forward(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         """Encode ``x`` and return the split embeddings plus their projections.
@@ -94,6 +95,7 @@ class BioSiteModel(nn.Module):
             * ``z_site`` -- ``ProjectionHead(h_site)``, shape ``[B, out_dim]``.
         """
         h: torch.Tensor = self.encoder(x)  # [B, bio_dim + site_dim]
+        h = self.bn(h)                      # normalise before split to prevent collapse
         h_bio = h[:, : self.bio_dim]        # [B, bio_dim]
         h_site = h[:, self.bio_dim :]       # [B, site_dim]
         z_bio = self.proj_bio(h_bio)        # [B, out_dim]

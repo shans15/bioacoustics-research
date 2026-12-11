@@ -38,6 +38,10 @@ def _flatten_metrics(metrics: dict[str, Any]) -> dict[str, Any]:
         if isinstance(val, dict):
             for sub_key, sub_val in val.items():
                 flat[f"{key}_{sub_key}"] = sub_val
+        elif isinstance(val, tuple):
+            # Expand 2-tuples like AUROC CI bounds: (lo, hi) → key_lo, key_hi
+            for suffix, sub_val in zip(("lo", "hi"), val):
+                flat[f"{key}_{suffix}"] = sub_val
         elif isinstance(val, np.ndarray) or (
             hasattr(val, "__len__") and not isinstance(val, str)
         ):

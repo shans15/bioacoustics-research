@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import logging
 import sys
 
@@ -24,6 +25,12 @@ def get_logger(name: str = "dis", level: int = logging.INFO) -> logging.Logger:
     logger = logging.getLogger(name)
     logger.setLevel(level)
     if not logger.handlers:
+        # reconfigure stdout to line-buffered so logs appear immediately when
+        # running as a background subprocess (block-buffered by default in that case)
+        try:
+            sys.stdout.reconfigure(line_buffering=True)  # type: ignore[attr-defined]
+        except (AttributeError, io.UnsupportedOperation):
+            pass
         handler = logging.StreamHandler(sys.stdout)
         handler.setFormatter(logging.Formatter(_FORMAT, datefmt=_DATEFMT))
         logger.addHandler(handler)

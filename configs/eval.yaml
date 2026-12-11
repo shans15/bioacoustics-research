@@ -36,6 +36,11 @@ metrics:
   - species_from_site
   - discovery_curve
 
+bootstrap:
+  n_boot: 1000
+  alpha: 0.05
+  seed: 42
+
 report:
   results_dir: outputs/results
   summary_md: outputs/results/summary.md

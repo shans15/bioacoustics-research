@@ -7,15 +7,16 @@ defaults:
 
 seed: 0
 epochs: 150
-batch_size: 256
+batch_size: 64  # 2x faster per epoch than 256 on MPS due to shard IO; comparable total time with more steps
 optimizer: adamw
 lr: 1.0e-3
 weight_decay: 1.0e-6
+vicreg_weight: 1.0
 scheduler: cosine
 warmup_epochs: 5
 amp: false  # s7 has no AMP code path; set true only if adding GradScaler to _train_biosite
 
-num_workers: 8
+num_workers: 4  # 0 on macOS (spawn IO contention); 4 on Linux GCE — set to 0 locally if re-running on Mac
 knn_monitor_every: 5
 
 # Split of the shared embedding h into the two heads. Must sum to the encoder's
@@ -31,12 +32,12 @@ projector:
 heads:
   bio:
     # Positive pair: same window, two INDEPENDENT channel augmentations (CDPAM).
-    temperature: 0.2
+    temperature: 0.5
     loss_weight: 1.0
   site:
     # Positive pair: two DIFFERENT events sharing a channel (same deployment, or
     # same synthetic EQ+noise applied to both).
-    temperature: 0.2
+    temperature: 0.5
     loss_weight: 1.0
 
 decorrelation:
@@ -51,7 +52,7 @@ augment:
   gain_db: 12.0
   eq_db: 12.0
   random_eq: true
-  foreign_noise_mix: true
+  foreign_noise_mix: false  # waveform-domain op; has no effect on pre-cached spectrograms
   noise_snr_db: 8.0
   specaugment_time_masks: 2
   specaugment_freq_masks: 1

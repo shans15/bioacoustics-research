@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -133,6 +134,9 @@ def _augment_spec(
     rng: np.random.Generator,
 ) -> np.ndarray:
     """Apply gain + per-band EQ + SpecAugment to a dB-scale log-mel spectrogram."""
+    # NOTE: foreign_noise_mix is not supported here — this function operates on
+    # pre-cached log-mel spectrograms. Noise mixing is waveform-domain and must
+    # happen before caching. aug_cfg["foreign_noise_mix"] is intentionally ignored.
     spec = spec.copy()
     gain_db = float(aug_cfg.get("gain_db", 0.0))
     if gain_db > 0.0:
@@ -194,10 +198,13 @@ def make_biosite_collate(aug_cfg: dict[str, Any], seed: int, epoch_ctr: list[int
         ep = _epoch_ctr[0]
 
         # ── Bio: same spec, two independent augments ──────────────────────────
+        # Seeds keyed on window_id (via CRC32) so each window gets unique aug
+        # parameters regardless of its batch position.
         bio_a_list, bio_b_list = [], []
         for i in range(B):
-            rng_a = np.random.default_rng((_seed + ep, wids[i], "bio_a"))
-            rng_b = np.random.default_rng((_seed + ep, wids[i], "bio_b"))
+            wid_hash = zlib.crc32(wids[i].encode())
+            rng_a = np.random.default_rng((_seed + ep, wid_hash, 0))
+            rng_b = np.random.default_rng((_seed + ep, wid_hash, 1))
             bio_a_list.append(_augment_spec(specs[i], _aug, rng_a))
             bio_b_list.append(_augment_spec(specs[i], _aug, rng_b))
 
@@ -212,7 +219,7 @@ def make_biosite_collate(aug_cfg: dict[str, Any], seed: int, epoch_ctr: list[int
         for i, dep in enumerate(deps):
             candidates = [j for j in dep_to_idxs[dep] if j != i]
             if candidates:
-                rng_pick = np.random.default_rng((_seed + ep, wids[i], "site_pick"))
+                rng_pick = np.random.default_rng((_seed + ep, zlib.crc32(wids[i].encode()), 2))
                 j = int(rng_pick.choice(candidates))
             else:
                 # Synthetic fallback: any other batch item
@@ -222,11 +229,11 @@ def make_biosite_collate(aug_cfg: dict[str, Any], seed: int, epoch_ctr: list[int
         site_a_list, site_b_list = [], []
         for i, j in zip(site_a_idxs, site_b_idxs):
             # Same channel seed for both → shared recording conditions
-            chan_rng = np.random.default_rng((_seed + ep, wids[i], "site_chan"))
+            chan_rng = np.random.default_rng((_seed + ep, zlib.crc32(wids[i].encode()), 3))
             chan_seed_int = int(chan_rng.integers(1 << 31))
             # For site_a: anchor spec + shared channel aug (SpecAugment independent)
-            rng_sa_a = np.random.default_rng((_seed + ep, wids[i], "site_sa_a"))
-            rng_sa_b = np.random.default_rng((_seed + ep, wids[j], "site_sa_b"))
+            rng_sa_a = np.random.default_rng((_seed + ep, zlib.crc32(wids[i].encode()), 4))
+            rng_sa_b = np.random.default_rng((_seed + ep, zlib.crc32(wids[j].encode()), 5))
             # Apply shared gain + EQ (channel-only), then independent SpecAugment
             rng_chan = np.random.default_rng(chan_seed_int)
             spec_a_chan = _apply_channel_only(specs[i], _aug, rng_chan)
@@ -268,6 +275,14 @@ def _apply_channel_only(
         )
         spec = spec + eq_curve[:, None]
     return spec
+
+
+# ── Loss helpers ─────────────────────────────────────────────────────────────
+
+def _vicreg_std_loss(z: torch.Tensor, epsilon: float = 1e-4) -> torch.Tensor:
+    """VICReg variance term: penalise dimensions with std < 1 across the batch."""
+    std = torch.sqrt(z.var(dim=0) + epsilon)
+    return torch.mean(torch.relu(1.0 - std))
 
 
 # ── Model ─────────────────────────────────────────────────────────────────────
@@ -388,7 +403,7 @@ def _train_biosite(
     last_ckpt = run_dir / "last.pt"
 
     _step = [0]
-    _run_bio = [0.0]; _run_site = [0.0]; _run_total = [0.0]
+    _run_bio = [0.0]; _run_site = [0.0]; _run_total = [0.0]; _run_var = [0.0]
 
     for epoch in range(cfg["epochs"]):
         train_sampler.set_epoch(epoch)
@@ -409,15 +424,33 @@ def _train_biosite(
             z_bio_b = out_2["z_bio"][:B]
             z_site_a = out_1["z_site"][B:]
             z_site_b = out_2["z_site"][B:]
-            h_bio = out_1["h_bio"][:B]
-            h_site = out_1["h_site"][:B]
+            # h embeddings used for metrics — VICReg must act here, not just on z.
+            # Bio rows are at :B in view_1/view_2; site rows are at B: in view_1/view_2.
+            h_bio_a = out_1["h_bio"][:B]
+            h_bio_b = out_2["h_bio"][:B]
+            h_site_a = out_1["h_site"][B:]
+            h_site_b = out_2["h_site"][B:]
+            # For decorrelation: use h_bio and h_site from the same (bio) rows so that
+            # cross-covariance measures whether both heads encode the same content.
+            h_bio_for_decor = h_bio_a
+            h_site_for_decor = out_1["h_site"][:B]
 
             loss_bio = nt_xent(z_bio_a, z_bio_b, temp_bio)
             loss_site = nt_xent(z_site_a, z_site_b, temp_site)
-            loss = w_bio * loss_bio + w_site * loss_site
+            vicreg_weight = float(cfg.get("vicreg_weight", 1.0))
+            # VICReg on both z (projections) and h (pre-projection embeddings used at eval).
+            # z-VICReg prevents projector collapse; h-VICReg prevents the collapse that
+            # actually hurts novelty AUROC since h is what kNN operates on.
+            loss_var = (
+                _vicreg_std_loss(z_bio_a) + _vicreg_std_loss(z_bio_b)
+                + _vicreg_std_loss(z_site_a) + _vicreg_std_loss(z_site_b)
+                + _vicreg_std_loss(h_bio_a) + _vicreg_std_loss(h_bio_b)
+                + _vicreg_std_loss(h_site_a) + _vicreg_std_loss(h_site_b)
+            )
+            loss = w_bio * loss_bio + w_site * loss_site + vicreg_weight * loss_var
 
             if use_decor and B >= 2:
-                loss = loss + lambda_decor * cross_covariance_penalty(h_bio, h_site)
+                loss = loss + lambda_decor * cross_covariance_penalty(h_bio_for_decor, h_site_for_decor)
 
             optimizer.zero_grad()
             loss.backward()
@@ -426,22 +459,24 @@ def _train_biosite(
 
             _run_bio[0] += loss_bio.item()
             _run_site[0] += loss_site.item()
+            _run_var[0] += loss_var.item()
             _run_total[0] += loss.item()
             _step[0] += 1
             if _step[0] % 50 == 0:
                 log.info(
-                    "step %5d | total %.4f | bio %.4f | site %.4f",
+                    "step %5d | total %.4f | bio %.4f | site %.4f | var %.4f",
                     _step[0],
                     _run_total[0] / 50, _run_bio[0] / 50, _run_site[0] / 50,
+                    _run_var[0] / 50,
                 )
-                _run_bio[0] = _run_site[0] = _run_total[0] = 0.0
+                _run_bio[0] = _run_site[0] = _run_total[0] = _run_var[0] = 0.0
 
         if device.type == "mps":
             torch.mps.empty_cache()
 
         # Val loss for checkpointing (compute bio + site)
         val_loss = _eval_val(model, val_loader, temp_bio, temp_site, w_bio, w_site,
-                             use_decor, lambda_decor, device)
+                             use_decor, lambda_decor, device, cfg)
         if val_loss < best_val_loss:
             best_val_loss = val_loss
             torch.save(
@@ -474,8 +509,10 @@ def _eval_val(
     use_decor: bool,
     lambda_decor: float,
     device: torch.device,
+    cfg: dict[str, Any],
 ) -> float:
     model.eval()
+    vicreg_weight = float(cfg.get("vicreg_weight", 1.0))
     total = 0.0
     n = 0
     for batch in val_loader:
@@ -487,7 +524,11 @@ def _eval_val(
         out_2 = model.forward(view_2)
         lb = nt_xent(out_1["z_bio"][:B], out_2["z_bio"][:B], temp_bio)
         ls = nt_xent(out_1["z_site"][B:], out_2["z_site"][B:], temp_site)
-        loss = w_bio * lb + w_site * ls
+        loss_var = (
+            _vicreg_std_loss(out_1["z_bio"][:B]) + _vicreg_std_loss(out_2["z_bio"][:B])
+            + _vicreg_std_loss(out_1["z_site"][B:]) + _vicreg_std_loss(out_2["z_site"][B:])
+        )
+        loss = w_bio * lb + w_site * ls + vicreg_weight * loss_var
         if use_decor and B >= 2:
             loss = loss + lambda_decor * cross_covariance_penalty(
                 out_1["h_bio"][:B], out_1["h_site"][:B]
@@ -555,13 +596,18 @@ def main() -> None:
     )
 
     bs = cfg.get("batch_size", 256)
+    # num_workers > 0 requires Linux (fork semantics) so epoch_ctr propagates to workers.
+    # epoch_ctr[0] is set before each iter(train_loader) call; with fork workers inherit it.
+    # On macOS (spawn), use num_workers=0 to avoid frozen augmentation seeds.
+    _nw = cfg.get("num_workers", 0)
+    _pin = torch.cuda.is_available()
     train_loader = DataLoader(
         train_ds, batch_size=bs, sampler=train_sampler, collate_fn=collate_fn,
-        num_workers=0, pin_memory=False, drop_last=True,
+        num_workers=_nw, pin_memory=_pin, drop_last=True, persistent_workers=False,
     )
     val_loader = DataLoader(
         val_ds, batch_size=bs * 2, sampler=val_sampler, collate_fn=collate_fn,
-        num_workers=0, pin_memory=False,
+        num_workers=_nw, pin_memory=_pin, persistent_workers=False,
     )
 
     model = _build_model(cfg)
