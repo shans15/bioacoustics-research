@@ -139,9 +139,9 @@ def _augment_spec(
     # happen before caching. aug_cfg["foreign_noise_mix"] is intentionally ignored.
     spec = spec.copy()
     # Per-mel-bin gain: each frequency band gets an independent amplitude shift.
-    # A scalar offset would be cancelled by the ResNet's input BatchNorm (BN subtracts
-    # the spatial mean); a per-bin draw creates spatially varying signal that BN cannot
-    # fully remove — the per-bin deviation survives after mean subtraction.
+    # A scalar offset produces a uniform DC lift that downstream normalization trivially
+    # removes; a per-bin draw injects spatially-varying channel signal that survives
+    # all subsequent convolutions and normalizations intact.
     gain_db = float(aug_cfg.get("gain_db", 0.0))
     if gain_db > 0.0:
         spec += rng.uniform(-gain_db, gain_db, size=(spec.shape[0], 1))
@@ -267,8 +267,10 @@ def _apply_channel_only(
 ) -> np.ndarray:
     """Apply per-bin gain + EQ only (no SpecAugment) — the shared 'channel' component."""
     spec = spec.copy()
-    # Per-mel-bin gain — same fix as in _augment_spec; must match so that site pairs
-    # share a consistent, non-trivial channel signature (not just a cancelled scalar).
+    # Per-mel-bin gain — same logic as _augment_spec; a per-bin draw injects
+    # spatially-varying channel signal that survives downstream normalization.
+    # Both site views use the same RNG seed (chan_seed_int) so they draw identical
+    # gain vectors — the shared recording-condition signature the site head must learn.
     gain_db = float(aug_cfg.get("gain_db", 0.0))
     if gain_db > 0.0:
         spec += rng.uniform(-gain_db, gain_db, size=(spec.shape[0], 1))

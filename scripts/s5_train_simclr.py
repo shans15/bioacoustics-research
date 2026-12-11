@@ -131,9 +131,9 @@ def _augment_spec(
     """
     spec = spec.copy()
     # Per-mel-bin gain: each frequency band gets an independent amplitude shift.
-    # A scalar offset would be cancelled by the ResNet's input BatchNorm (BN subtracts
-    # the spatial mean); a per-bin draw creates spatially varying signal that BN cannot
-    # fully remove — the per-bin deviation survives after mean subtraction.
+    # A scalar offset produces a uniform DC lift that downstream normalization trivially
+    # removes; a per-bin draw injects spatially-varying channel signal that survives
+    # all subsequent convolutions and normalizations intact.
     gain_db = float(aug_cfg.get("gain_db", 0.0))
     if gain_db > 0.0:
         spec += rng.uniform(-gain_db, gain_db, size=(spec.shape[0], 1))
