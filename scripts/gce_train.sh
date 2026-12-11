@@ -101,25 +101,75 @@ STARTUP
   echo "${f}"
 }
 
-# ---- Training commands (run from /opt/dis-bioacoustics, DIS_DATA_ROOT=/data) -
-S5_CMD='python scripts/s5_train_simclr.py --config configs/train/simclr.yaml'
-S7_CMD='python scripts/s7_train_biosite.py --config configs/train/biosite.yaml'
+# ---- Training commands — auto-resume from last.pt if present (Spot preemption) -
+# The startup script finds the most recent last.pt in outputs/runs/ (left over from
+# a prior run on this VM) and passes --resume so training continues from that epoch.
+# On a fresh VM there is no last.pt, so RESUME_FLAG is empty and training starts fresh.
+S5_CMD='LAST=$(find /opt/dis-bioacoustics/outputs/runs -name "last.pt" 2>/dev/null | sort | tail -1); \
+  python scripts/s5_train_simclr.py --config configs/train/simclr.yaml ${LAST:+--resume "$LAST"}'
+
+S7_CMD='LAST=$(find /opt/dis-bioacoustics/outputs/runs -name "last.pt" 2>/dev/null | sort | tail -1); \
+  python scripts/s7_train_biosite.py --config configs/train/biosite.yaml ${LAST:+--resume "$LAST"}'
+
+# S3 Perch: runs on a smaller n1-standard-4 + T4 with TF image (needs TF/JAX for Perch).
+# Perch streams audio from NOAA GCS — no spectrogram upload needed.
+S3_CMD='python scripts/s3_embed_perch.py --mode gcs --batch-size 256 --gcs-workers 4'
 
 STARTUP_S5="$(gen_startup simclr "${S5_CMD}")"
 STARTUP_S7="$(gen_startup biosite "${S7_CMD}")"
 
+# Perch startup is different: uses TF image, installs TF + perch extras, no spectrogram pull
+gen_startup_perch() {
+  local f; f="$(mktemp /tmp/startup_perch.XXXX.sh)"
+  cat > "${f}" <<STARTUP
+#!/usr/bin/env bash
+set -euo pipefail
+exec > >(tee -a /var/log/training.log) 2>&1
+echo "===== [perch] startup \$(date -u) ====="
+
+BUCKET="${BUCKET}"
+( while true; do gsutil cp /var/log/training.log "\${BUCKET}/logs/perch.log" 2>/dev/null || true; sleep 30; done ) &
+
+echo "[perch] cloning repo ..."
+rm -rf /opt/dis-bioacoustics
+git clone --branch "${REPO_BRANCH}" --depth 1 "${REPO_URL}" /opt/dis-bioacoustics
+cd /opt/dis-bioacoustics
+echo "[perch] pip install (with perch extras) ..."
+pip install --quiet -e ".[perch]"
+
+mkdir -p /data/embeddings /data/processed
+gsutil cp "${BUCKET}/windows.parquet" /data/processed/windows.parquet
+export DIS_DATA_ROOT=/data
+
+echo "[perch] embedding with Perch 2.0 (GCS streaming) ..."
+set +e
+${S3_CMD}
+RC=\$?
+set -e
+echo "[perch] embed exited rc=\${RC}"
+
+gsutil -m cp -r /data/embeddings "\${BUCKET}/embeddings/" 2>/dev/null || true
+kill %1 2>/dev/null || true
+gsutil cp /var/log/training.log "\${BUCKET}/logs/perch.log" || true
+echo "===== [perch] done \$(date -u) rc=\${RC} — shutting down ====="
+shutdown -h now
+STARTUP
+  echo "${f}"
+}
+
 create_vm() {
-  local name="$1"; local startup_file="$2"
+  local name="$1"; local startup_file="$2"; local machine="$3"; local accel="$4"
+  local img_family="$5"; local img_proj="$6"
   echo "Creating ${name} ..."
   gcloud compute instances create "${name}" \
     --zone="${ZONE}" \
-    --machine-type="${MACHINE_TYPE}" \
-    --accelerator="type=nvidia-tesla-v100,count=1" \
+    --machine-type="${machine}" \
+    --accelerator="${accel}" \
     --provisioning-model=SPOT \
     --instance-termination-action=STOP \
     --maintenance-policy=TERMINATE \
-    --image-family="${IMAGE_FAMILY}" \
-    --image-project="${IMAGE_PROJECT}" \
+    --image-family="${img_family}" \
+    --image-project="${img_proj}" \
     --boot-disk-size="${DISK_SIZE}" \
     --boot-disk-type=pd-ssd \
     --scopes=storage-full \
@@ -127,22 +177,33 @@ create_vm() {
     --metadata-from-file="startup-script=${startup_file}"
 }
 
-# ---- Create both VMs ---------------------------------------------------------
+STARTUP_S3="$(gen_startup_perch)"
+
+# ---- Create all three VMs ----------------------------------------------------
 echo "=================================================================="
-echo " Launching two V100 Spot VMs in ${ZONE} (project ${PROJECT})"
+echo " Launching three Spot VMs in ${ZONE} (project ${PROJECT})"
+echo "  dis-simclr  : n1-standard-8 + V100  (~6–10 h, ~\$0.90/hr)"
+echo "  dis-biosite : n1-standard-8 + V100  (~8–14 h, ~\$0.90/hr)"
+echo "  dis-perch   : n1-standard-4 + T4    (~1–3 h,  ~\$0.35/hr)"
 echo "=================================================================="
-create_vm "dis-simclr" "${STARTUP_S5}"
-create_vm "dis-biosite" "${STARTUP_S7}"
+create_vm "dis-simclr"  "${STARTUP_S5}" "n1-standard-8" "type=nvidia-tesla-v100,count=1" "${IMAGE_FAMILY}" "${IMAGE_PROJECT}"
+create_vm "dis-biosite" "${STARTUP_S7}" "n1-standard-8" "type=nvidia-tesla-v100,count=1" "${IMAGE_FAMILY}" "${IMAGE_PROJECT}"
+create_vm "dis-perch"   "${STARTUP_S3}" "n1-standard-4" "type=nvidia-tesla-t4,count=1"   "tf-latest-gpu"   "${IMAGE_PROJECT}"
 
 echo ""
-echo "Both VMs are booting. They will self-terminate when training finishes."
+echo "All three VMs are booting. They self-terminate when done."
 echo ""
-echo "Watch progress (log is mirrored to GCS every 30 s):"
+echo "Watch logs (mirrored to GCS every 30 s):"
 echo "  gsutil cat ${BUCKET}/logs/simclr.log  | tail -n 40"
 echo "  gsutil cat ${BUCKET}/logs/biosite.log | tail -n 40"
+echo "  gsutil cat ${BUCKET}/logs/perch.log   | tail -n 40"
 echo ""
-echo "Or SSH + tail the live log:"
+echo "Or SSH + tail:"
 echo "  gcloud compute ssh dis-simclr  --zone=${ZONE} -- 'tail -f /var/log/training.log'"
 echo "  gcloud compute ssh dis-biosite --zone=${ZONE} -- 'tail -f /var/log/training.log'"
+echo "  gcloud compute ssh dis-perch   --zone=${ZONE} -- 'tail -f /var/log/training.log'"
 echo ""
-echo "Checkpoints land in ${BUCKET}/runs/ when each job completes."
+echo "On Spot preemption: VM STOPs (not deletes). Re-run this script to restart;"
+echo "each startup script auto-detects last.pt and passes --resume automatically."
+echo ""
+echo "Checkpoints → ${BUCKET}/runs/   Embeddings → ${BUCKET}/embeddings/"

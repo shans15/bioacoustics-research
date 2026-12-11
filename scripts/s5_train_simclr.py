@@ -288,6 +288,8 @@ def main() -> None:
     ap.add_argument("--config", required=True, help="configs/train/simclr.yaml")
     ap.add_argument("--data-root", default=None, help="override DIS_DATA_ROOT")
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--resume", metavar="CKPT", default=None,
+                    help="Path to last.pt to resume from (Spot VM restart / Kaggle timeout)")
     args = ap.parse_args()
 
     cfg = load_config(args.config)
@@ -379,6 +381,7 @@ def main() -> None:
         index=index, train_df=train_df, val_df=val_df,
         class_to_idx=class_to_idx, monitor_every=monitor_every,
         train_sampler=train_sampler, train_ds=train_ds,
+        resume=Path(args.resume) if args.resume else None,
     )
     log.info("Done. Best checkpoint: %s", best_ckpt)
 
@@ -398,6 +401,7 @@ def _train_with_monitor(
     monitor_every: int,
     train_sampler: ShardSortedSampler,
     train_ds: "SimCLRDataset",
+    resume: "Path | None" = None,
 ) -> Path:
     """Train loop with periodic kNN monitor injected between epochs."""
     import math
@@ -418,10 +422,27 @@ def _train_with_monitor(
     scaler = torch.amp.GradScaler(device.type, enabled=use_amp)
 
     best_val_loss = math.inf
+    start_epoch = 0
     best_ckpt = run_dir / "best.pt"
     last_ckpt = run_dir / "last.pt"
 
-    for epoch in range(cfg["epochs"]):
+    if resume is not None and Path(resume).exists():
+        ckpt = torch.load(resume, map_location=device, weights_only=False)
+        model.load_state_dict(ckpt["model_state_dict"])
+        optimizer.load_state_dict(ckpt["optimizer_state_dict"])
+        if "scheduler_state_dict" in ckpt:
+            scheduler.load_state_dict(ckpt["scheduler_state_dict"])
+        if "scaler_state_dict" in ckpt:
+            scaler.load_state_dict(ckpt["scaler_state_dict"])
+        start_epoch = ckpt["epoch"] + 1
+        best_val_loss = ckpt.get("best_val_loss", math.inf)
+        log.info("Resumed from %s — continuing from epoch %d/%d",
+                 resume, start_epoch, cfg["epochs"])
+        if start_epoch >= cfg["epochs"]:
+            log.info("Already completed %d epochs — nothing to do.", cfg["epochs"])
+            return best_ckpt if best_ckpt.exists() else Path(resume)
+
+    for epoch in range(start_epoch, cfg["epochs"]):
         train_sampler.set_epoch(epoch)
         train_ds.set_epoch(epoch)
         model.train()
@@ -446,7 +467,10 @@ def _train_with_monitor(
             torch.save(
                 {"model_state_dict": model.state_dict(),
                  "optimizer_state_dict": optimizer.state_dict(),
-                 "epoch": epoch, "val_loss": val_loss},
+                 "scheduler_state_dict": scheduler.state_dict(),
+                 "scaler_state_dict": scaler.state_dict(),
+                 "epoch": epoch, "val_loss": val_loss,
+                 "best_val_loss": best_val_loss},
                 best_ckpt,
             )
 
@@ -456,12 +480,18 @@ def _train_with_monitor(
                 model, train_df, val_df, index, class_to_idx, cfg, device, epoch + 1
             )
 
-    torch.save(
-        {"model_state_dict": model.state_dict(),
-         "optimizer_state_dict": optimizer.state_dict(),
-         "epoch": cfg["epochs"] - 1, "val_loss": math.nan},
-        last_ckpt,
-    )
+        # Save last.pt every epoch for Spot-VM / Kaggle resume
+        torch.save(
+            {"model_state_dict": model.state_dict(),
+             "optimizer_state_dict": optimizer.state_dict(),
+             "scheduler_state_dict": scheduler.state_dict(),
+             "scaler_state_dict": scaler.state_dict(),
+             "epoch": epoch, "val_loss": val_loss,
+             "best_val_loss": best_val_loss},
+            last_ckpt,
+        )
+
+    # Final save already written above in the per-epoch loop
     return best_ckpt if best_ckpt.exists() else last_ckpt
 
 

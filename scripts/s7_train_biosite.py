@@ -380,6 +380,7 @@ def _train_biosite(
     monitor_every: int,
     train_sampler: ShardSortedSampler,
     epoch_ctr: list[int],
+    resume: "Path | None" = None,
 ) -> Path:
     """Bio/site training loop with kNN monitor."""
     device = torch.device(
@@ -407,13 +408,28 @@ def _train_biosite(
     lambda_decor = float(decor_cfg.get("weight", 0.01))
 
     best_val_loss = math.inf
+    start_epoch = 0
     best_ckpt = run_dir / "best.pt"
     last_ckpt = run_dir / "last.pt"
+
+    if resume is not None and Path(resume).exists():
+        ckpt = torch.load(resume, map_location=device, weights_only=False)
+        model.load_state_dict(ckpt["model_state_dict"])
+        optimizer.load_state_dict(ckpt["optimizer_state_dict"])
+        if "scheduler_state_dict" in ckpt:
+            scheduler.load_state_dict(ckpt["scheduler_state_dict"])
+        start_epoch = ckpt["epoch"] + 1
+        best_val_loss = ckpt.get("best_val_loss", math.inf)
+        log.info("Resumed from %s — continuing from epoch %d/%d",
+                 resume, start_epoch, cfg["epochs"])
+        if start_epoch >= cfg["epochs"]:
+            log.info("Already completed %d epochs — nothing to do.", cfg["epochs"])
+            return best_ckpt if best_ckpt.exists() else Path(resume)
 
     _step = [0]
     _run_bio = [0.0]; _run_site = [0.0]; _run_total = [0.0]; _run_var = [0.0]
 
-    for epoch in range(cfg["epochs"]):
+    for epoch in range(start_epoch, cfg["epochs"]):
         train_sampler.set_epoch(epoch)
         epoch_ctr[0] = epoch
         model.train()
@@ -490,19 +506,25 @@ def _train_biosite(
             torch.save(
                 {"model_state_dict": model.state_dict(),
                  "optimizer_state_dict": optimizer.state_dict(),
-                 "epoch": epoch, "val_loss": val_loss},
+                 "scheduler_state_dict": scheduler.state_dict(),
+                 "epoch": epoch, "val_loss": val_loss,
+                 "best_val_loss": best_val_loss},
                 best_ckpt,
             )
 
         if (epoch + 1) % monitor_every == 0:
             _run_knn_monitor(model, train_df, val_df, index, cfg, device, epoch + 1)
 
-    torch.save(
-        {"model_state_dict": model.state_dict(),
-         "optimizer_state_dict": optimizer.state_dict(),
-         "epoch": cfg["epochs"] - 1, "val_loss": math.nan},
-        last_ckpt,
-    )
+        # Save last.pt every epoch for Spot-VM / Kaggle resume
+        torch.save(
+            {"model_state_dict": model.state_dict(),
+             "optimizer_state_dict": optimizer.state_dict(),
+             "scheduler_state_dict": scheduler.state_dict(),
+             "epoch": epoch, "val_loss": val_loss,
+             "best_val_loss": best_val_loss},
+            last_ckpt,
+        )
+
     return best_ckpt if best_ckpt.exists() else last_ckpt
 
 
@@ -553,6 +575,8 @@ def main() -> None:
     ap.add_argument("--config", required=True, help="configs/train/biosite.yaml")
     ap.add_argument("--data-root", default=None)
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--resume", metavar="CKPT", default=None,
+                    help="Path to last.pt to resume from (Spot VM restart / Kaggle timeout)")
     args = ap.parse_args()
 
     cfg = load_config(args.config)
@@ -633,6 +657,7 @@ def main() -> None:
         monitor_every=cfg.get("knn_monitor_every", 5),
         train_sampler=train_sampler,
         epoch_ctr=_epoch_ctr,
+        resume=Path(args.resume) if args.resume else None,
     )
     log.info("Done. Best checkpoint: %s", best_ckpt)
 
