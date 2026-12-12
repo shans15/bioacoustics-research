@@ -84,7 +84,7 @@ echo "--- Step 3: fetch source + pip install ---"
 # script; if that didn't happen, pull the tarball here (gcloud is now authed).
 if [ ! -f "$REPO/pyproject.toml" ]; then
   echo "Repo not pre-extracted — pulling tarball from GCS"
-  gcloud storage cp "${BUCKET}/repo.tar.gz" /tmp/repo.tar.gz
+  gcloud storage cp "${BUCKET}/repo-v5.tar.gz" /tmp/repo.tar.gz
   mkdir -p "$REPO"
   tar xzf /tmp/repo.tar.gz -C "$REPO"
 fi
