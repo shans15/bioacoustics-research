@@ -54,8 +54,12 @@ export GOOGLE_APPLICATION_CREDENTIALS=/gcp.json
 pip install -q google-cloud-storage
 python - <<'PYEOF'
 from google.cloud import storage
-storage.Client().bucket("dis-bioacoustics").blob("repo.tar.gz").download_to_filename("/tmp/repo.tar.gz")
-print("repo.tar.gz downloaded")
+import os
+# repo-v5.tar.gz: perch gcs-workers 4, batch 64 (OOM fix for 65k/87k kill)
+storage.Client().bucket("dis-bioacoustics").blob("repo-v5.tar.gz").download_to_filename("/tmp/repo.tar.gz")
+sz = os.path.getsize("/tmp/repo.tar.gz")
+assert sz > 170000, f"tarball too small ({sz} bytes) — wrong version"
+print(f"repo-v5.tar.gz downloaded ({sz} bytes) OK")
 PYEOF
 mkdir -p /workspace/dis
 tar xzf /tmp/repo.tar.gz -C /workspace/dis
