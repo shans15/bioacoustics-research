@@ -78,10 +78,30 @@ echo "started" | gcloud storage cp - "${BUCKET}/status/${JOB}.STARTED"
 # 3. Clone repo and install base deps
 #    MUST run from repo root — config.py resolves defaults against CWD
 # ---------------------------------------------------------------------------
-echo "--- Step 3: clone + pip install ---"
-git clone --depth 1 https://github.com/shans15/bioacoustics-research.git "$REPO"
+echo "--- Step 3: fetch source + pip install ---"
+# Repo is PRIVATE — git clone fails on the pod. The bootstrap (dockerStartCmd)
+# extracts gs://dis-bioacoustics/repo.tar.gz to $REPO before calling this
+# script; if that didn't happen, pull the tarball here (gcloud is now authed).
+if [ ! -f "$REPO/pyproject.toml" ]; then
+  echo "Repo not pre-extracted — pulling tarball from GCS"
+  gcloud storage cp "${BUCKET}/repo.tar.gz" /tmp/repo.tar.gz
+  mkdir -p "$REPO"
+  tar xzf /tmp/repo.tar.gz -C "$REPO"
+fi
 cd "$REPO"
 
+# runpod/pytorch:2.4.0-py3.11 image has Python 3.11 at /usr/local/bin/python3.11
+# but the system python3 may be 3.10. Ensure python3.11 is first in PATH so
+# all subsequent bare `python` and `python3` calls use 3.11.
+if command -v python3.11 > /dev/null 2>&1; then
+  PY11_DIR=$(dirname "$(command -v python3.11)")
+  if [ "$PY11_DIR" != "/usr/bin" ]; then
+    # Create /usr/local/bin shims so plain `python`/`python3` resolve to 3.11
+    ln -sf "$(command -v python3.11)" /usr/local/bin/python3
+    ln -sf "$(command -v python3.11)" /usr/local/bin/python
+  fi
+fi
+echo "Using Python: $(python3 --version 2>&1)"
 pip install -q -e .
 
 export DIS_DATA_ROOT="${REPO}/data"

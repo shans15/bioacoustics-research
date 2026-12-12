@@ -52,8 +52,9 @@ for arg in "$@"; do
     --phase=1) PHASE="1" ;;
     --phase=2) PHASE="2" ;;
     --phase=12|--all) PHASE="12" ;;
+    --phase=perch|--perch-only) PHASE="perch" ;;
     --spot)    PROVISIONING="SPOT" ;;
-    1|2|12)    PHASE="${arg}" ;;
+    1|2|12|perch)    PHASE="${arg}" ;;
   esac
 done
 
@@ -66,7 +67,7 @@ for i in "${!args[@]}"; do
 done
 
 if [[ -z "${PHASE}" ]]; then
-  echo "Usage: bash scripts/gce_train.sh --phase 1|2|12 [--spot]"
+  echo "Usage: bash scripts/gce_train.sh --phase 1|2|12|perch [--spot]"
   echo ""
   echo "  --phase 1   Launch dis-perch (T4) + dis-simclr (V100) in parallel"
   echo "  --phase 2   Launch dis-biosite (L4 g2-standard-8) — can run alongside phase 1"
@@ -163,7 +164,7 @@ STARTUP
 
 # Perch: different install (TF/JAX), different data pull, no spectrogram cache
 gen_startup_perch() {
-  local f; f="$(mktemp /tmp/startup_perch.XXXX.sh)"
+  local f="/tmp/startup_perch.$$.sh"
   cat > "${f}" <<STARTUP
 #!/usr/bin/env bash
 set -euo pipefail
@@ -177,9 +178,10 @@ BUCKET="${BUCKET}"
     sleep 30
   done ) &
 
-echo "[perch] cloning repo ..."
-rm -rf /opt/dis
-git clone --branch "${REPO_BRANCH}" --depth 1 "${REPO_URL}" /opt/dis
+echo "[perch] fetching repo from GCS ..."
+gsutil cp "${BUCKET}/repo.tar.gz" /tmp/repo.tar.gz
+rm -rf /opt/dis && mkdir -p /opt/dis
+tar xzf /tmp/repo.tar.gz -C /opt/dis
 cd /opt/dis
 
 echo "[perch] pip install with perch extras ..."
@@ -188,6 +190,15 @@ pip install --quiet -e ".[perch]"
 mkdir -p /data/embeddings /data/processed
 gsutil cp "${BUCKET}/windows.parquet" /data/processed/windows.parquet
 export DIS_DATA_ROOT=/data
+
+# Kaggle token stored in GCS (never in metadata/startup script text)
+KAGGLE_API_TOKEN="\$(gsutil cat gs://dis-bioacoustics/secrets/kaggle_token 2>/dev/null || true)"
+if [ -z "\${KAGGLE_API_TOKEN}" ]; then
+  echo "WARNING: gs://dis-bioacoustics/secrets/kaggle_token not found — kagglehub download may fail"
+else
+  export KAGGLE_API_TOKEN
+  echo "[perch] KAGGLE_API_TOKEN loaded from GCS"
+fi
 
 echo "[perch] embedding (streams NOAA audio from GCS — no spectrogram upload needed) ..."
 set +e
@@ -358,8 +369,22 @@ case "${PHASE}" in
   1)  launch_phase1 ;;
   2)  launch_phase2 ;;
   12) launch_all ;;
+  perch)
+    echo "=================================================================="
+    echo " Perch-only: dis-perch on T4 (n1-standard-4)"
+    echo "=================================================================="
+    if ! gsutil ls gs://dis-bioacoustics/secrets/kaggle_token &>/dev/null; then
+      echo "WARNING: gs://dis-bioacoustics/secrets/kaggle_token not found — uploading now from ~/.kaggle/access_token"
+      gsutil cp ~/.kaggle/access_token gs://dis-bioacoustics/secrets/kaggle_token
+    fi
+    S3_STARTUP="$(gen_startup_perch)"
+    create_vm "dis-perch" "${S3_STARTUP}" "n1-standard-4" "type=nvidia-tesla-t4,count=1" "${IMAGE_TF}" "${PROJECT_PERCH}"
+    echo ""
+    echo "  Watch log: gsutil cat ${BUCKET}/logs/perch.log | tail -40"
+    echo "  SSH:  gcloud compute ssh dis-perch --zone=${ZONE} --project=${PROJECT_PERCH} -- 'tail -f /var/log/training.log'"
+    ;;
   *)
-    echo "Unknown phase '${PHASE}'. Use 1, 2, or 12."
+    echo "Unknown phase '${PHASE}'. Use 1, 2, 12, or perch."
     exit 1
     ;;
 esac

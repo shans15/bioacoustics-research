@@ -131,12 +131,8 @@ def create_pod(
             "name": f"dis-{job}",
             "imageName": IMAGE,
             "containerDiskInGb": CONTAINER_DISK_GB,
-            "volumeInGb": 0,
-            "minVcpuCount": MIN_VCPU,
-            "minMemoryInGb": MIN_MEMORY_GB,
             "dockerArgs": build_docker_args(job),
             "env": build_env(job, gcp_key_b64, kaggle_token),
-            "ports": "",
         }
     }
     return gql(api_key, MUTATION, variables)

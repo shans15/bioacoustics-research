@@ -7,7 +7,7 @@ name = "dis"
 version = "0.1.0"
 description = "Disentangled SSL for marine novelty detection (FAU DIS)"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.10"
 authors = [{ name = "FAU DIS" }]
 
 dependencies = [
