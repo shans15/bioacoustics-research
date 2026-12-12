@@ -120,8 +120,10 @@ if [ "${JOB}" = "perch" ]; then
   # -------------------------------------------------------------------------
   # S3 Perch baseline — streams audio from NOAA GCS (~106 GB, 3–12 h)
   # -------------------------------------------------------------------------
+  echo "--- Step 5 [perch]: disk check before TF install ---"
+  df -h /
   echo "--- Step 5 [perch]: install TF + kagglehub ---"
-  pip install -q "tensorflow[and-cuda]>=2.16" "kagglehub"
+  pip install "tensorflow[and-cuda]>=2.16" "kagglehub"
 
   if [ -z "${KAGGLE_API_TOKEN:-}" ]; then
     echo "ERROR: KAGGLE_API_TOKEN env var not set; Perch model download will fail."
@@ -133,8 +135,8 @@ if [ "${JOB}" = "perch" ]; then
   python scripts/s3_embed_perch.py \
     --config configs/features.yaml \
     --mode gcs \
-    --gcs-workers 16 \
-    --batch-size "${BATCH_OVERRIDE:-256}"
+    --gcs-workers "${GCS_WORKERS:-4}" \
+    --batch-size "${BATCH_OVERRIDE:-64}"
   RC=$?
 
   echo "--- Step 5 [perch]: upload embeddings ---"
