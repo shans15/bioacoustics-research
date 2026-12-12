@@ -161,7 +161,12 @@ def _load_biosite_encoder(checkpoint_path: Path, cfg: dict[str, Any]):
     encoder = ResNetEncoder(cfg)
     model = BioSiteModel(encoder, cfg)
     ckpt = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
-    model.load_state_dict(ckpt["model_state_dict"])
+    missing, unexpected = model.load_state_dict(ckpt["model_state_dict"], strict=False)
+    if missing:
+        # Checkpoint predates bn layer — expected when model changed after training.
+        log.warning("BioSiteModel: missing keys in checkpoint (not in ckpt): %s", missing)
+    if unexpected:
+        log.warning("BioSiteModel: unexpected keys in checkpoint: %s", unexpected)
     log.info("Loaded BioSiteModel from %s", checkpoint_path)
     return model
 
