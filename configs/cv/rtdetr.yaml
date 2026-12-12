@@ -1,0 +1,6 @@
+model: rtdetr-l.pt
+backend: ultralytics
+epochs: 50
+imgsz: 512
+batch: 8
+conf_threshold: 0.5

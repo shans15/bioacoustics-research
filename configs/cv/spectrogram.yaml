@@ -1,0 +1,11 @@
+# Spectrogram settings for right-whale upcall detection
+# Upcalls: 50-500 Hz, 1-4 s duration
+sr: 2000           # resample to 2 kHz (Nyquist = 1 kHz > 500 Hz max)
+n_fft: 512
+hop_length: 64     # ~32 ms hop at 2 kHz
+f_min: 0.0
+f_max: 1000.0
+tile_duration_s: 10.0
+tile_stride_s: 5.0
+img_height: 256
+img_width: 512

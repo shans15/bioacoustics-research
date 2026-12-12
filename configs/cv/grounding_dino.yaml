@@ -1,0 +1,7 @@
+model_name: IDEA-Research/grounding-dino-base
+prompts:
+  - "north atlantic right whale upcall"
+  - "whale call"
+  - "upcall"
+box_threshold: 0.3
+text_threshold: 0.25

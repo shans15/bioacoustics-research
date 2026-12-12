@@ -1,0 +1,6 @@
+model: yolov8s.pt
+epochs: 50
+imgsz: 512
+batch: 16
+conf_threshold: 0.25
+iou_threshold: 0.45

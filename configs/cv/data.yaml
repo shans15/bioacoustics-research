@@ -1,0 +1,10 @@
+# DCLDE 2013 right whale upcall dataset
+gcs_bucket: noaa-passive-bioacoustic
+gcs_prefix: dclde/2013
+# Train: 7-day Stellwagen Bank set; Test: 8-day multi-deployment set
+# (Confirm exact folder names from bucket listing before hardcoding)
+train_days: 7
+test_days: 8
+annotation_label_detected: "Detected"
+annotation_label_possible: "Possibly_Detected"
+local_data_root: data/cv
