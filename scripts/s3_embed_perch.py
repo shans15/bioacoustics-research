@@ -257,19 +257,24 @@ def _embed_gcs(
 
     try:
         with ThreadPoolExecutor(max_workers=n_workers) as pool:
-            # Submit all download+extract jobs upfront; GCS handles throttling
+            # Submit all download+extract jobs upfront; GCS handles throttling.
+            # IMPORTANT: pop each future from the dict immediately after consuming
+            # its result — keeping them alive would hold all numpy arrays in memory
+            # via Future._result, causing ~32 GB leak across 11k source files.
             futures = {
                 pool.submit(_download_and_extract, key, gcs_groups[key], tmp_dir, client): key
                 for key in gcs_keys
             }
             for fut in as_completed(futures):
+                key = futures.pop(fut)  # drop reference so GC can free _result
                 try:
                     file_rows, file_wavs = fut.result()
                 except Exception as exc:
-                    key = futures[fut]
                     log.warning("skipping %s: %s", key, exc)
                     skipped_keys.append(key)
+                    del fut
                     continue
+                del fut  # release numpy arrays stored in Future._result
                 buf_rows.extend(file_rows)
                 buf_wavs.append(file_wavs)
                 done += len(file_rows)

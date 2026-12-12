@@ -62,6 +62,10 @@ class PerchEmbedder:
                     "Ensure KAGGLE_API_TOKEN is set before importing kagglehub."
                 ) from exc
 
+        # Prevent TF from pre-allocating all VRAM; grow on demand instead.
+        for gpu in tf.config.list_physical_devices("GPU"):
+            tf.config.experimental.set_memory_growth(gpu, True)
+
         self._model = tf.saved_model.load(model_path)
         self._infer = self._model.signatures["serving_default"]
         self._batch_size = batch_size
