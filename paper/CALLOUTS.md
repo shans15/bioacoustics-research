@@ -240,3 +240,132 @@ being logged — no unverified issues appear here.
 > whichever gives higher val-set novelty AUROC on a held-out proxy. Document the
 > selection rule in the paper.
 > Owner: Claude (Phase 2 / Phase 6) · Effort: S · Status: open
+
+---
+
+## Lit-review call-outs (from Fable model review, 2026-12-13)
+
+---
+
+> [!CALLOUT] BLOCKER · C-018 · Five ecotypes claim — wrong biology
+> Issue: `lit_review.md` lines 22 and 28 called them "five ecotypes." There are three
+> ecotypes (Resident, Bigg's/Transient, Offshore); Resident has three annotated
+> populations (Southern Resident, Northern Resident, Southern Alaska Resident).
+> Evidence: Fable review; Palmer et al. 2025 dataset paper; standard orca biology.
+> Fix: Applied 2026-12-13 — corrected throughout lit_review.md.
+> Owner: Claude · Effort: S · Status: fixed
+
+---
+
+> [!CALLOUT] BLOCKER · C-019 · "Nine years" arithmetic wrong
+> Issue: May 2013–April 2023 is ten years, not nine.
+> Evidence: Fable review; arithmetic.
+> Fix: Applied 2026-12-13 — changed to "ten years."
+> Owner: Claude · Effort: S · Status: fixed
+
+---
+
+> [!CALLOUT] BLOCKER · C-020 · PAM-SimCLR described as "earlier challenge dataset"
+> Issue: PAM-SimCLR used the authors' own Caribbean spawning-aggregation deployments
+> (seven sites, 2017–2024), not a challenge dataset. The old phrasing was false and
+> concerned the advisor's own paper — high-priority error.
+> Evidence: Fable review (web-fetched PLOS page); PAM-SimCLR paper DOI:10.1371/journal.pcbi.1014005.
+> Fix: Applied 2026-12-13 — removed "earlier challenge dataset" claim; added note that
+> PAM-SimCLR already compared against vanilla SimCLR as a baseline, which is relevant
+> context for the current study.
+> Owner: Claude · Effort: S · Status: fixed
+
+---
+
+> [!CALLOUT] BLOCKER · C-021 · "Requires neither domain labels" contradicts the method
+> Issue: lit_review.md §5.3 claimed the approach "requires neither domain labels nor a
+> generative model," but h_site uses deployment identity to form positive pairs —
+> deployment ID IS a domain label (free metadata, but still a label).
+> Evidence: Fable review; CLAUDE.md §1 h_site positive-pair rule.
+> Fix: Applied 2026-12-13 — rewritten to: does not require *class* labels or a generative
+> model; deployment ID is free recording metadata, not a manually annotated domain label.
+> Owner: Claude · Effort: S · Status: fixed
+
+---
+
+> [!CALLOUT] BLOCKER · C-022 · wav2vec 2.0 mis-described as non-contrastive
+> Issue: §2.4 placed wav2vec 2.0 under "Alternative Paradigms" with "masked prediction"
+> framing; wav2vec 2.0's loss IS contrastive (masked prediction + contrastive loss over
+> quantised latents).
+> Evidence: Fable review; arXiv:2006.11477 abstract.
+> Fix: Applied 2026-12-13 — reworded to "masked-prediction objective with a contrastive
+> loss over quantised audio representations."
+> Owner: Claude · Effort: S · Status: fixed
+
+---
+
+> [!CALLOUT] MAJOR · C-023 · Missing contrastive SSL for OOD detection (CSI, SSD)
+> Issue: Section 6 cites only classifier-era OOD methods. A reviewer at ICASSP/DCASE
+> will expect CSI (Tack et al., NeurIPS 2020) and SSD (Sehwag et al., ICLR 2021) —
+> the canonical "contrastive SSL embeddings for novelty detection" papers. The gap is
+> serious because the paper's thesis is exactly this intersection.
+> Evidence: Fable review. CSI arXiv likely 2007.08176; SSD arXiv likely 2103.12051
+> (verify before citing).
+> Fix: Add CSI and SSD to Section 6; define the near/far OOD distinction with citations
+> (Winkens et al. 2020, Ren et al. 2021).
+> Owner: Sarthak · Effort: M · Status: open
+
+---
+
+> [!CALLOUT] MAJOR · C-024 · Missing bioacoustic SSL models (AVES, ORCA-SPOT, Stowell)
+> Issue: Section 4 implies Perch and BirdNET are the only SSL/foundation models for
+> bioacoustics. Missing: AVES (Hagiwara, ICASSP 2023 — HuBERT-style SSL for animal
+> sounds); ORCA-SPOT (Bergler et al., Scientific Reports 2019 — deep-learning killer
+> whale detector, mandatory for a killer whale paper); Stowell 2022 "Computational
+> bioacoustics with deep learning: a roadmap" (PeerJ); BYOL-A (Niizumi et al. 2021).
+> Evidence: Fable review. DOIs/arXiv IDs to verify before adding.
+> Fix: Add AVES, ORCA-SPOT, Stowell 2022 to Section 4; add BYOL-A to Section 2.
+> Owner: Sarthak · Effort: M · Status: open
+
+---
+
+> [!CALLOUT] MAJOR · C-025 · Missing Locatello et al. 2019 on disentanglement
+> Issue: Section 5 does not cite Locatello et al. ICML 2019 ("Challenging Common
+> Assumptions in the Unsupervised Learning of Disentangled Representations,"
+> arXiv:1811.12359), which is mandatory in any disentanglement section and actually
+> *supports* the paper's approach (unsupervised disentanglement needs inductive bias;
+> our positive-pair rules are that bias).
+> Evidence: Fable review. arXiv:1811.12359 — verify before citing.
+> Fix: Add Locatello et al. 2019 to Section 5.1; frame the positive-pair rules as
+> providing the necessary inductive bias.
+> Owner: Sarthak · Effort: S · Status: open
+
+---
+
+> [!CALLOUT] MAJOR · C-026 · Section 7 (domain shift) is underdeveloped
+> Issue: Section 7 covers split leakage (Spadon) and focal-vs-PAM shift (Moummad) but
+> misses: DCASE anomalous sound detection with domain shift (Koizumi et al. DCASE 2020,
+> 2022–2023 editions); speaker-recognition channel compensation (i-vector/PLDA, Dehak
+> et al. 2011); and critically never states the specific unresolved problem: site novelty
+> masquerading as class novelty, which is the paper's central motivation.
+> Evidence: Fable review.
+> Fix: Add a paragraph connecting site-vs-class-novelty confound to Section 7; add
+> DCASE ASD and speaker-channel lineage.
+> Owner: Sarthak · Effort: M · Status: open
+
+---
+
+> [!CALLOUT] MAJOR · C-027 · Perch training-set size and 1536-d claims need verification
+> Issue: lit_review.md §4.1 says "over 1.5 million recordings spanning approximately
+> 15,000 species" and "1,536-dimensional embeddings." These numbers were not
+> web-verified against the Perch 2.0 paper body by the Phase 10 agent. The 1536-d is
+> confirmed in our embedding file (perch.npz shape (70013,1536)) but the 1.5M/15k
+> training-set figures need checking against arXiv:2508.04665 §Dataset.
+> Evidence: Fable review; methods.md §5.4 (now corrected to 1536-d); perch.npz metadata.
+> Fix: Fetch arXiv:2508.04665 and confirm or correct the training-set scale numbers.
+> Owner: Claude · Effort: S · Status: open
+
+---
+
+> [!CALLOUT] MINOR · C-028 · AudioMAE citation not web-verified
+> Issue: lit_review.md §2.4 cites "Huang et al., 2022, Masked Autoencoders that Listen,
+> NeurIPS; arXiv:2207.06405" — Fable found this from memory but did not web-verify it
+> in the review session.
+> Evidence: Fable review ("high confidence from memory, but I did not web-verify").
+> Fix: Fetch arXiv:2207.06405 and confirm title/venue before promoting to refs.bib.
+> Owner: Claude · Effort: S · Status: open

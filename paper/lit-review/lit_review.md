@@ -19,13 +19,13 @@ This review surveys the technical background for a study investigating whether a
 
 Passive acoustic monitoring (PAM) deploys hydrophones and autonomous recording units to capture underwater soundscapes over days, months, or years without human intervention. Arrays of moored hydrophones, drifting sonobuoys, and cabled ocean observatories generate data volumes that far exceed what marine biologists can review manually. A single deployment may record thousands of hours of audio containing a mix of biological signals—whale calls, dolphin echolocation, fish choruses—alongside anthropogenic noise from vessels and abiotic sources such as rain and seismic activity.
 
-The scale of modern PAM projects is illustrated by the DCLDE 2027 killer whale dataset [Palmer et al., 2025], which comprises recordings from 10 data providers spanning 23 locations across the northeast Pacific, covering approximately nine years (May 2013 to April 2023) and 1.6 TB of audio. The dataset contains over 225,000 bounding-box annotations covering multiple killer whale ecotypes (Southern Resident, Northern Resident, Bigg's/Transient, Southern Alaskan Resident, and Offshore), humpback whale, Pacific white-sided dolphin, and undetermined biological sounds.
+The scale of modern PAM projects is illustrated by the DCLDE 2027 killer whale dataset [Palmer et al., 2025], which comprises recordings from 10 data providers spanning 23 locations across the northeast Pacific, covering approximately ten years (May 2013 to April 2023) and 1.6 TB of audio. The dataset contains over 225,000 bounding-box annotations covering three killer whale ecotypes (Resident, Bigg's/Transient, and Offshore — the Resident ecotype is annotated as three populations: Southern Resident, Northern Resident, and Southern Alaska Resident), humpback whale, Pacific white-sided dolphin, and undetermined biological sounds.
 
 Annotation at this scale is infeasible by hand. Even trained analysts can review only a few hours of recording per hour of effort when detecting rare or ambiguous calls, and the costs grow further when multiple ecotypes must be distinguished. The practical result is that most PAM archives go unanalysed or are searched only for pre-specified target sounds using template-matching detectors.
 
 The annotation bottleneck has two important consequences for machine learning. First, labelled examples are scarce relative to the total audio volume, motivating self-supervised pre-training. Second, and less often addressed, classifiers trained on labelled examples of *known* sounds cannot flag *unknown* ones. A hydrophone monitoring a shipping lane will occasionally record a rare deep-sea species or an unusual call type that falls outside the training distribution; a classifier trained only on the dominant species will assign such recordings high confidence for the nearest known class rather than flagging them as anomalies. Detecting these unknown or rare sounds—rather than classifying known ones—is the problem of *novelty detection*, and it is the central evaluation task of the current study.
 
-The killer whale context adds further difficulty. The five ecotypes of *Orcinus orca* present in the DCLDE 2027 dataset produce acoustically distinct calls, but their recordings were collected across a decade at heterogeneous sites by independent research groups using different hydrophone models, gain settings, and sampling rates (ranging from 16 to 256 kHz across providers). These differences in recording conditions constitute a form of domain shift that is confounded with the biological signal: a model trained at one site may learn site-specific spectral characteristics as much as it learns killer whale vocalisations.
+The killer whale context adds further difficulty. The three ecotypes of *Orcinus orca* present in the DCLDE 2027 dataset—Resident, Bigg's/Transient, and Offshore—produce acoustically distinct calls, but their recordings were collected across a decade at heterogeneous sites by independent research groups using different hydrophone models, gain settings, and sampling rates (ranging from 16 to 256 kHz across providers). These differences in recording conditions constitute a form of domain shift that is confounded with the biological signal: a model trained at one site may learn site-specific spectral characteristics as much as it learns killer whale vocalisations.
 
 ---
 
@@ -51,7 +51,7 @@ The temporal-positive strategy in COLA is directly relevant to PAM: adjacent seg
 
 ### 2.4 Alternative Paradigms
 
-Contrastive objectives are not the only approach to audio SSL. wav2vec 2.0 [CITE NEEDED: Baevski et al., 2020, wav2vec 2.0, NeurIPS] uses masked prediction on quantised audio representations and has become dominant in speech, while AudioMAE [CITE NEEDED: Huang et al., 2022, Masked Autoencoders for Audio] extends masked image modelling to spectrograms. These approaches tend to focus on speech or music; their application to bioacoustics remains limited compared to contrastive methods.
+Contrastive objectives are not the only approach to audio SSL. wav2vec 2.0 [Baevski et al., 2020] uses a masked-prediction objective with a contrastive loss over quantised audio representations and has become dominant in speech, while AudioMAE [CITE NEEDED: VERIFY — Huang et al., 2022, "Masked Autoencoders that Listen," NeurIPS; arXiv:2207.06405 — not web-verified this session] extends masked image modelling to spectrograms. These approaches tend to focus on speech or music; their application to bioacoustics remains limited compared to contrastive methods.
 
 ### 2.5 A Shared Limitation
 
@@ -65,7 +65,7 @@ A common limitation across all single-embedding SSL approaches—SimCLR, COLA, a
 
 The most directly related prior work is by Acs, Ibrahim, Zhuang, and Chérubin [2026], who developed a contrastive learning framework for passive acoustic monitoring of marine soundscapes. Rather than relying on dense manual annotations, their method applies multi-positive contrastive objectives—using a teacher-student network and acoustic-specific data augmentations—to organise unlabelled hydrophone recordings from Caribbean reef spawning sites. Applied to recordings from multiple geographic locations, the framework produced more internally coherent acoustic clusters than classical cepstral features, variational autoencoders, or supervised classifiers, and enabled discovery-driven analysis of complex marine soundscapes.
 
-This work establishes two things relevant to the current project. First, contrastive SSL pre-training transfers usefully to PAM data without dense labels. Second, the framework can identify recurring acoustic signatures across geographic sites. What it does not address is whether recording-condition variation (between hydrophone deployments) is modelled explicitly or simply absorbed into the representation alongside biological variation. It also does not compare against bioacoustic foundation models such as Perch, and uses a different ecosystem (Caribbean reef fish) and an earlier challenge dataset than the current study.
+This work establishes two things relevant to the current project. First, contrastive SSL pre-training transfers usefully to PAM data without dense labels, outperforming MFCC-based features, VAE+GMM, and vanilla SimCLR on cluster quality. Second, the framework can identify recurring acoustic signatures across geographic sites. What it does not address is whether recording-condition variation (between hydrophone deployments) is modelled explicitly or simply absorbed into the representation alongside biological variation. It also does not compare against bioacoustic foundation models such as Perch. The current study uses the same vanilla SimCLR as one of its baselines; the DIS extends the comparison to killer whales (DCLDE 2027), introduces Perch as an additional baseline, and adds the disentangled encoder as a new comparator.
 
 ### 3.2 Broader Bioacoustic SSL
 
@@ -103,13 +103,13 @@ Disentanglement is valuable for PAM novelty detection because it allows the syst
 
 ### 5.2 CDPAM
 
-The direct methodological ancestor of the current study's approach is CDPAM [Manocha et al., 2021], which introduced contrastive learning with multi-dimensional representations for perceptual audio similarity. CDPAM extends the earlier DPAM metric by incorporating contrastive learning, using human judgments on triplet comparisons to train a model that captures multiple perceptual dimensions of audio similarity simultaneously. The key insight is that different aspects of audio perception can be encoded in different parts of the representation by applying different contrastive objectives to different embedding dimensions.
+The direct methodological ancestor of the current study's approach is CDPAM [Manocha et al., 2021], which introduced contrastive learning with multi-dimensional representations for perceptual audio similarity. CDPAM extends the earlier DPAM metric by splitting the encoder output into a *content* subspace and an *acoustic* (recording-conditions) subspace, each trained with a different contrastive objective on label-free audio pairs; human perceptual judgments are used only at the fine-tuning stage. The key insight is that applying different positive-pair rules to different parts of the embedding causes each subspace to specialise for a different aspect of audio similarity.
 
-The current study adapts this idea to the PAM setting. Rather than optimising for perceptual similarity as judged by humans, two contrastive objectives are applied to two non-overlapping parts of a shared encoder's output: a *biology head* (h_bio, 256 dimensions) trained so that two independent augmented views of the same 5-second window form a positive pair (learning acoustic content invariant to recording conditions), and a *site head* (h_site, 256 dimensions) trained so that two different events from the same deployment form a positive pair (learning recording-condition characteristics shared across events at the same site). This positive-pair design borrows the multi-objective contrastive structure from CDPAM and reinterprets it for the biology–recording disentanglement problem.
+The current study adapts this split directly to the PAM setting. Rather than optimising for perceptual similarity, two contrastive objectives are applied to two non-overlapping parts of a shared encoder's output: a *biology head* (h_bio, 256 dimensions) trained so that two independent augmented views of the same 5-second window form a positive pair (learning acoustic content invariant to recording conditions), and a *site head* (h_site, 256 dimensions) trained so that two different events from the same deployment form a positive pair (learning recording-condition characteristics shared across events at the same site). The content/acoustic split in CDPAM maps directly to biology/site here; the difference is that the signal defining "recording conditions" is deployment identity — a free piece of recording metadata — rather than human perceptual judgments.
 
 ### 5.3 Other Disentanglement Approaches
 
-Beta-variational autoencoders (beta-VAE) [CITE NEEDED: Higgins et al., 2017, beta-VAE, ICLR] encourage disentanglement in latent representations by increasing the weight on the KL divergence term, but do not provide explicit control over which factors are separated. Domain-adversarial neural networks [CITE NEEDED: Ganin et al., 2016, JMLR] remove domain-specific features by training a domain classifier adversarially, but require domain labels. The contrastive approach used in CDPAM and in this study requires neither domain labels nor a generative model, making it more scalable to the multi-site PAM setting.
+Beta-variational autoencoders (beta-VAE) [Higgins et al., 2017] encourage disentanglement in latent representations by increasing the weight on the KL divergence term, but do not provide explicit control over which factors are separated. Domain-adversarial neural networks [Ganin et al., 2016] remove domain-specific features by training a domain classifier adversarially, but require labelled domain membership. The contrastive approach used in CDPAM and in this study does not require class labels or a generative model; the site signal used to form h_site positive pairs is deployment identity, a free piece of recording metadata rather than a manually assigned domain annotation. This makes the approach more scalable to the multi-site PAM setting, where deployment IDs are always available but species labels are not.
 
 ---
 
@@ -160,11 +160,14 @@ This study addresses that gap. Using the DCLDE 2027 dataset [Palmer et al., 2025
 Full BibTeX entries are in `manuscript/refs.bib`. Key references cited above:
 
 - Acs, R., Ibrahim, A., Zhuang, H., & Chérubin, L.M. (2026). PLOS Computational Biology. DOI: 10.1371/journal.pcbi.1014005
+- Baevski, A., Zhou, H., Mohamed, A., & Auli, M. (2020). wav2vec 2.0: A Framework for Self-Supervised Learning of Speech Representations. NeurIPS. arXiv: 2006.11477
 - Chen, T., Kornblith, S., Norouzi, M., & Hinton, G. (2020). ICML. arXiv: 2002.05709
+- Ganin, Y., et al. (2016). Domain-Adversarial Training of Neural Networks. JMLR 17(59):1–35. arXiv: 1505.07818
 - Hendrycks, D., & Gimpel, K. (2017). ICLR. arXiv: 1610.02136
+- Higgins, I., et al. (2017). beta-VAE: Learning Basic Visual Concepts with a Constrained Variational Framework. ICLR. OpenReview: Sy2fzU9gl
 - Kahl, S., Wood, C.M., Eibl, M., & Klinck, H. (2021). Ecological Informatics 61:101236. DOI: 10.1016/j.ecoinf.2021.101236
 - Lee, K., Lee, K., Lee, H., & Shin, J. (2018). NeurIPS. PDF: proceedings.neurips.cc/paper/2018/file/abdeb6f575ac5c6676b747bca8d09cc2-Paper.pdf
-- Manocha, P., Jin, Z., Zhang, R., & Finkelstein, A. (2021). arXiv: 2102.05109
+- Manocha, P., Jin, Z., Zhang, R., & Finkelstein, A. (2021). ICASSP 2021. arXiv: 2102.05109
 - Moummad, I., Serizel, R., Benetos, E., & Farrugia, N. (2024). arXiv: 2409.08589
 - Palmer, K.J. et al. (2025). Scientific Data 12(1):1137. DOI: 10.1038/s41597-025-05281-5
 - Saeed, A., Grangier, D., & Zeghidour, N. (2021). ICASSP. DOI: 10.1109/ICASSP39728.2021.9413528
@@ -172,3 +175,9 @@ Full BibTeX entries are in `manuscript/refs.bib`. Key references cited above:
 - Sun, Y., Ming, Y., Zhu, X., & Li, Y. (2022). ICML. arXiv: 2204.06507
 - van Merriënboer, B., Dumoulin, V., Hamer, J., Harrell, L., Burns, A., & Denton, T. (2025). arXiv: 2508.04665
 - Wang, T., & Isola, P. (2020). ICML. ICML Poster: icml.cc/virtual/2020/poster/6657
+
+**Coverage gaps flagged by review (not yet incorporated; see CALLOUTS.md C-023 through C-030):**
+CSI (Tack et al., NeurIPS 2020), SSD (Sehwag et al., ICLR 2021), near/far OOD framing (Winkens et al. 2020),
+Locatello et al. ICML 2019 (arXiv:1811.12359), AVES (Hagiwara ICASSP 2023), ORCA-SPOT (Bergler 2019),
+Stowell 2022 bioacoustics roadmap, DCASE anomalous sound detection, speaker channel compensation (Dehak 2011),
+BYOL-A (Niizumi 2021).

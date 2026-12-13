@@ -217,7 +217,7 @@ Same ResNet18 encoder with a single ProjectionHead (512 → 512 → 128). Define
 ### 5.4 Perch 2.0 baseline
 
 Google's Perch 2.0 model (wrapper in `src/dislib/models/perch.py`). Accepts 32 kHz
-5-second waveform batches and returns fixed 1,280-dimensional embeddings. Ran on
+5-second waveform batches and returns fixed 1,536-dimensional embeddings. Ran on
 Colab; git commit recorded as `unknown` in embedding metadata.
 
 ### 5.5 Supervised baseline
