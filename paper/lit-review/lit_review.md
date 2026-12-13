@@ -51,7 +51,7 @@ The temporal-positive strategy in COLA is directly relevant to PAM: adjacent seg
 
 ### 2.4 Alternative Paradigms
 
-Contrastive objectives are not the only approach to audio SSL. wav2vec 2.0 [Baevski et al., 2020] uses a masked-prediction objective with a contrastive loss over quantised audio representations and has become dominant in speech, while AudioMAE [CITE NEEDED: VERIFY — Huang et al., 2022, "Masked Autoencoders that Listen," NeurIPS; arXiv:2207.06405 — not web-verified this session] extends masked image modelling to spectrograms. These approaches tend to focus on speech or music; their application to bioacoustics remains limited compared to contrastive methods.
+Contrastive objectives are not the only approach to audio SSL. wav2vec 2.0 [Baevski et al., 2020] uses a masked-prediction objective with a contrastive loss over quantised audio representations and has become dominant in speech, while AudioMAE [Huang et al., 2022] extends masked image modelling to spectrograms. These approaches tend to focus on speech or music; their application to bioacoustics remains limited compared to contrastive methods.
 
 ### 2.5 A Shared Limitation
 
@@ -79,7 +79,7 @@ The domain shift that ProtoCLR targets—focal vs. PAM—is conceptually similar
 
 ### 4.1 Perch 2.0
 
-Google DeepMind's Perch 2.0 [van Merriënboer et al., 2025] is a large-scale bioacoustic foundation model pretrained on over 1.5 million recordings spanning approximately 15,000 species, including birds, mammals, amphibians, and insects. The model uses self-distillation with a prototype-learning classifier and a source-prediction training criterion. It produces 1,536-dimensional embeddings that achieve state-of-the-art performance on the BirdSet and BEANS benchmarks, and—perhaps surprisingly—outperforms specialised marine models on marine transfer learning tasks despite having almost no marine training data in its pre-training set.
+Google DeepMind's Perch 2.0 [van Merriënboer et al., 2025] is a large-scale bioacoustic foundation model pretrained on a large multi-taxa corpus of bird, mammal, amphibian, and insect recordings. [CITE NEEDED: VERIFY — "over 1.5 million recordings spanning approximately 15,000 species" is widely cited but was not found in the paper abstract; check §Dataset in arXiv:2508.04665 before retaining these numbers.] The model uses self-distillation with a prototype-learning classifier and a source-prediction training criterion. It produces 1,536-dimensional embeddings that achieve state-of-the-art performance on the BirdSet and BEANS benchmarks, and—perhaps surprisingly—outperforms specialised marine models on marine transfer learning tasks despite having almost no marine training data in its pre-training set.
 
 Perch 2.0 is one of the three baselines evaluated in this study. Its strong performance on cross-domain marine transfer raises an important question: if a foundation model trained on birds already transfers well to killer whale sounds, does specialised SSL pre-training on the target domain add anything? Measuring this gap is a core contribution of the current work.
 
@@ -176,7 +176,9 @@ Full BibTeX entries are in `manuscript/refs.bib`. Key references cited above:
 - van Merriënboer, B., Dumoulin, V., Hamer, J., Harrell, L., Burns, A., & Denton, T. (2025). arXiv: 2508.04665
 - Wang, T., & Isola, P. (2020). ICML. ICML Poster: icml.cc/virtual/2020/poster/6657
 
-**Coverage gaps flagged by review (not yet incorporated; see CALLOUTS.md C-023 through C-030):**
+- Huang, P.-Y., Xu, H., Li, J., Baevski, A., Auli, M., Galuba, W., Metze, F., & Feichtenhofer, C. (2022). Masked Autoencoders that Listen. NeurIPS. arXiv: 2207.06405
+
+**Coverage gaps flagged by review (not yet incorporated; see CALLOUTS.md C-023 through C-028):**
 CSI (Tack et al., NeurIPS 2020), SSD (Sehwag et al., ICLR 2021), near/far OOD framing (Winkens et al. 2020),
 Locatello et al. ICML 2019 (arXiv:1811.12359), AVES (Hagiwara ICASSP 2023), ORCA-SPOT (Bergler 2019),
 Stowell 2022 bioacoustics roadmap, DCASE anomalous sound detection, speaker channel compensation (Dehak 2011),

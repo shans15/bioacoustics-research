@@ -350,22 +350,22 @@ being logged — no unverified issues appear here.
 
 ---
 
-> [!CALLOUT] MAJOR · C-027 · Perch training-set size and 1536-d claims need verification
-> Issue: lit_review.md §4.1 says "over 1.5 million recordings spanning approximately
-> 15,000 species" and "1,536-dimensional embeddings." These numbers were not
-> web-verified against the Perch 2.0 paper body by the Phase 10 agent. The 1536-d is
-> confirmed in our embedding file (perch.npz shape (70013,1536)) but the 1.5M/15k
-> training-set figures need checking against arXiv:2508.04665 §Dataset.
-> Evidence: Fable review; methods.md §5.4 (now corrected to 1536-d); perch.npz metadata.
-> Fix: Fetch arXiv:2508.04665 and confirm or correct the training-set scale numbers.
-> Owner: Claude · Effort: S · Status: open
+> [!CALLOUT] MAJOR · C-027 · Perch training-set size claims unverified against paper body
+> Issue: lit_review.md §4.1 originally said "over 1.5 million recordings spanning
+> approximately 15,000 species." The 1,536-d dimension is confirmed by perch.npz metadata.
+> The training-set counts ("1.5M recordings / 15,000 species") are NOT stated in the
+> arXiv:2508.04665 abstract — they may appear in §Dataset of the full paper.
+> Evidence: verification fetch of arXiv:2508.04665 abstract (2026-12-13); perch.npz shape.
+> Fix applied: §4.1 revised to describe the corpus without specifying unverified counts;
+> [CITE NEEDED: VERIFY] inline marker added pending full-paper check.
+> Follow-up: fetch arXiv:2508.04665 §Dataset section and confirm or restore the numbers.
+> Owner: Sarthak · Effort: S · Status: partial (dimension confirmed; count claims caveated)
 
 ---
 
-> [!CALLOUT] MINOR · C-028 · AudioMAE citation not web-verified
-> Issue: lit_review.md §2.4 cites "Huang et al., 2022, Masked Autoencoders that Listen,
-> NeurIPS; arXiv:2207.06405" — Fable found this from memory but did not web-verify it
-> in the review session.
-> Evidence: Fable review ("high confidence from memory, but I did not web-verify").
-> Fix: Fetch arXiv:2207.06405 and confirm title/venue before promoting to refs.bib.
-> Owner: Claude · Effort: S · Status: open
+> [!CALLOUT] MINOR · C-028 · AudioMAE citation — RESOLVED
+> Issue: Fable found arXiv:2207.06405 from memory and did not web-verify it.
+> Fix: Fetched arXiv:2207.06405 2026-12-13 — confirmed: "Masked Autoencoders that Listen,"
+> NeurIPS 2022, first author Po-Yao Huang, last author Christoph Feichtenhofer. Correct.
+> Added to refs.bib as audioMAE2022; [CITE NEEDED] resolved in lit_review.md §2.4.
+> Owner: Claude · Effort: S · Status: fixed
