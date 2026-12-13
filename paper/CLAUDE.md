@@ -314,6 +314,247 @@ benchmark), Hugging Face (trained encoder), arXiv preprint before DCLDE 2027.
 
 ---
 
+## Phase 10 — Literature review (standalone)
+
+**Goal:** A self-contained 8–12 page literature review Prof. Ibrahim can read independently
+of the paper. This is the intellectual foundation: where the DIS sits, what it builds on,
+and what gap it fills. **Fully independent of experiment results — start any time.**
+
+Write `lit-review/lit_review.md` and populate `manuscript/refs.bib` with verified entries.
+
+Sections (write in this order):
+1. **Passive acoustic monitoring and the annotation bottleneck** — scale of PAM data,
+   the gap between collection and expert review, why novelty detection matters.
+2. **Self-supervised learning for audio** — SimCLR (Chen et al., 2020), COLA (Saeed et al.,
+   2021), contrastive audio pre-training broadly; what transfers and what doesn't.
+3. **SSL for bioacoustics / PAM** — PAM-SimCLR (Acs, Ibrahim, Zhuang & Chérubin,
+   PLOS Comp Bio 2026), any follow-on work; what it showed and what it left open.
+4. **Bioacoustic foundation models** — Perch 2.0 / BirdNET and their transfer to marine
+   audio; Moummad et al. domain-invariant representations; limits of general-purpose models.
+5. **Disentangled representation learning** — CDPAM (Manocha et al., 2021) as the direct
+   methodological ancestor; other audio disentanglement work; what disentanglement buys.
+6. **Out-of-distribution and novelty detection** — kNN-distance (Sun et al., 2022 KNN OOD),
+   Mahalanobis (Lee et al., 2018), max-softmax (Hendrycks & Gimpel, 2017); AUROC as the
+   standard metric; why novelty detection differs from classification.
+7. **Domain / recorder shift in PAM** — how hydrophone sensitivity, site noise, and gain
+   variation affect learned representations; why site shift is an under-studied axis.
+8. **Gap and contribution** — one paragraph: what none of the above does that this paper
+   does. No hype. Sized exactly to what the evidence supports.
+
+Rules:
+- Every citation needs a verified DOI or arXiv ID you actually opened.
+- Unverified → `[CITE NEEDED: description]` placeholder, logged in CALLOUTS.md.
+- No invented numbers. If a paper reports a number you want to quote, link to the source.
+- Use WebSearch / WebFetch to verify every paper exists before citing it.
+
+⏸ CHECKPOINT — show the finished `lit_review.md` before moving on.
+
+---
+
+## Phase 11 — Research proposal / problem statement (standalone)
+
+**Goal:** A 3–5 page document Prof. Ibrahim can read to understand the motivation,
+research question, hypotheses, and contribution before seeing any results.
+**Non-results-dependent — start once Phase 3 framing is complete (or use the Phase 0
+STATE.md framing as a placeholder).**
+
+Write `proposal/proposal.md`. Sections:
+
+1. **Motivation** — why PAM novelty detection is unsolved; why site/recorder shift
+   is the specific bottleneck this work attacks (1–2 paragraphs, no results needed).
+2. **Background** — 3–4 sentences on CDPAM, PAM-SimCLR, Perch; what each contributes
+   and what each leaves open. This is the condensed version of Phase 10.
+3. **Research question** — one sentence, exactly as it appears in CLAUDE.md §1.
+4. **Hypotheses** — three falsifiable statements:
+   H1: h_bio will show lower provider-ID leakage than a standard SimCLR embedding.
+   H2: h_bio will achieve higher novelty AUROC on hidden classes at an unseen site.
+   H3: h_site will encode provider identity better than h_bio (measurable via linear probe).
+5. **Methodology overview** — 1 page: dataset (DCLDE 2027, stats from STATE.md), model
+   (ResNet18 + two-head split), positive-pair rules, evaluation protocol.
+6. **Expected contributions** — honest list; use the framing from CLAIMS.md Phase 3
+   (or the Phase 0 STATE.md framing if Phase 3 is not done).
+7. **Timeline** — brief Gantt covering remaining phases.
+
+⏸ CHECKPOINT — show the finished `proposal.md`.
+
+---
+
+## Phase 12 — Methods document (standalone)
+
+**Goal:** A 5–8 page technical document describing exactly what was built and run —
+the authoritative record for reproducibility and for the DIS final report.
+**Non-results-dependent — describes the implementation, not the numbers.**
+
+Write `methods/methods.md`. Use the architecture overview (`docs/architecture-overview.md`),
+configs (`configs/`), paper-notes (`docs/paper-notes.md`), and actual source files as
+primary sources. Describe what was *actually implemented*, not the spec.
+
+Sections:
+1. **Dataset** — DCLDE 2027; provider table (name, n_annotations, sample_rate, strength);
+   hidden classes and held-out provider; shared 8 kHz bandwidth and justification.
+2. **Window construction** — 5 s windows; event-centred for labelled, background from SIMRES
+   only; deployment-grouped splits; schema invariants.
+3. **Feature extraction** — 32 kHz resample; log-mel 128 × ~500; pre-cached spectrograms.
+4. **Model architecture** — ResNet18 (timm, 1-channel, emb_dim=512); split into h_bio (256)
+   / h_site (256); two independent ProjectionHeads (512→128); decorrelation loss (disabled).
+5. **Augmentations** — what was actually applied (per-bin gain ±12 dB, EQ tilt ±12 dB,
+   SpecAugment 2 time + 1 freq mask); what was NOT applied (foreign-noise mix, global gain);
+   how bio/site views differ.
+6. **Training** — SimCLR: batch=256, temp=0.5, 150 epochs, seed=0; BioSite: batch=64,
+   temp=0.5, 150 epochs, seed=0; AdamW, cosine LR, checkpoint selection by val NT-Xent.
+7. **Evaluation protocol** — kNN (k=20) novelty score; AUROC near/far; FPR@95TPR;
+   provider-leakage probe; species-from-site probe; cluster purity (HDBSCAN); discovery
+   curve; deployment-mean site correction for baselines.
+8. **Known deviations from the design spec** — gain augmentation (BN cancellation, fix),
+   foreign-noise mix (disabled), batch asymmetry, single seed; lifted verbatim from
+   `docs/paper-notes.md`.
+
+Every number must come from a config or source file, not from memory.
+
+⏸ CHECKPOINT — show the finished `methods.md`.
+
+---
+
+## Phase 13 — Results report (standalone)   ⛔ BLOCKED
+
+**Requires:** `results/canonical.csv` from Phase 2 (needs eval bug fixes first — C-002,
+C-003, C-004, C-012).
+
+**Goal:** All tables and figures with analysis, including what didn't work. This is the
+extended version of the paper's results section — no page limit, full honesty.
+
+Write `results/results_report.md`. Content mirrors Phase 6 results section but with:
+- Full metric table (all models × all metrics, mean ± CI across seeds)
+- Per-provider breakdown of heldout_provider_f1
+- Ablation table (batch size, temperature, decorrelation on/off)
+- "What didn't work" section: h_bio collapse, v2 training failure, epoch-seed bug
+- Leakage analysis with the adjusted-leakage correction from C-012 notes
+
+⏸ CHECKPOINT — show the finished `results_report.md`.
+
+---
+
+## Phase 14 — Supplementary material   ⚠ PARTLY BLOCKED
+
+**Non-blocked parts (start any time):** dataset statistics, provider table, hyperparameter
+tables, window/split counts. **Blocked parts:** ablation result tables (need clean runs).
+
+Write `manuscript/supplementary.tex` (IEEE supplementary format) and
+`supplementary/supplementary.md` (markdown version for the professor package). Sections:
+
+A. Full dataset statistics — provider × class × split counts; sample-rate table; GCS key
+   structure; annotation strength breakdown.
+B. Hyperparameter tables — all configs verbatim; number of parameters per model.
+C. Full metric tables — every result file in `outputs/results/`, clearly labelled with
+   checkpoint, commit, eval code version, and what was fixed vs not.
+D. Per-provider F1 breakdown — heldout_provider_f1 broken out by species.
+E. Ablation results — batch size, temperature, decorrelation weight. *(blocked)*
+F. Compute log — GPU-hours per training run, hardware, wall-clock time.
+
+⏸ CHECKPOINT — show the finished non-blocked sections; mark blocked sections as stubs.
+
+---
+
+## Phase 15 — DIS final report (assembly)   ⛔ BLOCKED
+
+**Requires:** Phases 10–14 complete (and clean experiment results from Phase 13).
+
+**Goal:** The formal FAU M.S. DIS course deliverable. Longer and less compressed than
+the paper; covers everything the professor needs to grade the research. Typically 20–40
+pages including bibliography.
+
+Write `dis-report/dis_report.md` by assembling:
+- Cover page (title, author, advisor, date, course)
+- Executive summary (1 page)
+- Literature review (Phase 10, full text)
+- Research proposal (Phase 11, condensed to 2 pages)
+- Methods (Phase 12, full text)
+- Results and analysis (Phase 13, full text)
+- Discussion and limitations (from manuscript Phase 6)
+- Conclusion and future work (from manuscript Phase 6)
+- Bibliography (from `manuscript/refs.bib`)
+- Appendix A: Supplementary tables (Phase 14)
+- Appendix B: Reproducibility instructions (Phase 18)
+
+⏸ CHECKPOINT — show the assembled outline with section lengths before writing.
+
+---
+
+## Phase 16 — Slides (advisor meeting + DCLDE 2027 talk)
+
+**Goal:** Two decks from the same source material:
+- **Advisor deck** (20–25 slides): for the Prof. Ibrahim meeting; honest current state,
+  open questions, what approval is needed. Can be built NOW from STATE.md + methods.
+- **Conference deck** (25–30 slides): for DCLDE 2027; assumes results are complete.
+
+Write `slides/advisor_deck.md` and `slides/conference_deck.md` as Marp-compatible
+Markdown (fenced code blocks with `marp: true` front matter), so they compile to PDF
+with `marp --pdf`. Do not use PowerPoint or Google Slides.
+
+**Advisor deck — build now. Structure:**
+1. Title + one-sentence RQ
+2. Why this matters (PAM scale + annotation gap, 1 slide)
+3. The gap (what prior work leaves open, 2 slides)
+4. Method overview (architecture diagram as ASCII/text, positive-pair rules, 3 slides)
+5. Dataset (DCLDE 2027, provider table, 2 slides)
+6. Current results (best honest numbers, caveats, 3 slides)
+7. Known issues (key BLOCKERS from CALLOUTS.md, 2 slides)
+8. What's next (experiment plan, timeline, 2 slides)
+9. Questions for Prof. Ibrahim (1 slide)
+
+**Conference deck** — scaffold structure now; fill result slides after Phase 13.
+
+⏸ CHECKPOINT — show the advisor deck first; get approval; then scaffold the conference deck.
+
+---
+
+## Phase 17 — DCLDE 2027 abstract
+
+**Goal:** A 250–500 word abstract for the DCLDE 2027 workshop submission. The call for
+papers is not yet open (deadline TBD); draft now so it is ready when the call opens.
+
+Write `abstract/dclde_abstract.md`. Structure (each point ≈ 1–2 sentences):
+1. Context — PAM scale, annotation bottleneck, why novelty matters for killer whale monitoring.
+2. Problem — existing SSL methods do not model recorder/site variation; Perch and SimCLR
+   baselines exist but disentanglement has not been tried for PAM novelty detection.
+3. Method — DCLDE 2027 dataset; bio/site two-head encoder; positive-pair rules; 8 kHz
+   shared bandwidth; evaluation on hidden classes KW_OKW and UndBio, held-out UAF_NGOS.
+4. Results — report best honest numbers from STATE.md; mark as preliminary if experiments
+   are not yet clean.
+5. Conclusion / contribution — one sentence on what this adds.
+
+If results are not clean when the call opens, submit with "preliminary results show X;
+full results to be presented at the workshop" — this is acceptable for workshop abstracts.
+
+⏸ CHECKPOINT — show the finished abstract.
+
+---
+
+## Phase 18 — Reproducibility package
+
+**Goal:** Everything someone needs to rerun the experiments from scratch.
+**Non-results-dependent — start any time.** Publish alongside the paper.
+
+Deliverables:
+1. **Updated `README.md`** — replace "Scaffold only" with the real status; add a
+   "Quickstart" section (clone, install, set DIS_DATA_ROOT, run stage 1–7); note data
+   access (GCS anonymous, DOI 10.25921/15ey-mh50).
+2. **`paper/repro/REPRODUCE.md`** — step-by-step instructions: environment setup,
+   GCS download (with the 84-file DFO_WDLP caveat from the GCS-key bug), feature
+   caching, each training run with the exact command and expected runtime, evaluation.
+3. **`paper/repro/SEEDS.md`** — record every seed used; note the epoch-seed bug (C-003)
+   and when it was fixed.
+4. **`paper/repro/COMPUTE.md`** — hardware used (MPS M5 Pro, RunPod A100/V100, Colab),
+   wall-clock times, GPU-hours, cost per run.
+5. **Splits release** — confirm `data/processed/windows.parquet` can be released (no
+   raw audio, only window metadata); note the GCS bucket for audio reconstruction.
+6. **Configs snapshot** — verify all `configs/*.yaml` files are committed and match the
+   canonical runs; note any resolved config that overrides the YAML.
+
+⏸ CHECKPOINT — show REPRODUCE.md and the updated README.md introduction.
+
+---
+
 ## Ready-to-paste prompts
 
 Paste these into Claude Code, one per session, from inside `paper/`.
@@ -378,6 +619,56 @@ Paste these into Claude Code, one per session, from inside `paper/`.
 
 **P9 — Advisor package**
 > Do Phase 9. Write ADVISOR_PACKAGE.md for Prof. Ibrahim and the release plan.
+
+**P10 — Literature review**
+> Do Phase 10. Write paper/lit-review/lit_review.md: a standalone 8–12 page literature
+> review covering PAM and the annotation bottleneck, SSL for audio, SSL for bioacoustics /
+> PAM-SimCLR, bioacoustic foundation models (Perch, Moummad et al.), disentangled
+> representation learning (CDPAM), OOD/novelty detection, domain shift in PAM, and a
+> gap-and-contribution paragraph. Use WebSearch/WebFetch to verify every citation before
+> including it. Any paper you cannot verify gets a [CITE NEEDED] placeholder logged in
+> CALLOUTS.md. Populate manuscript/refs.bib with the verified entries in BibTeX.
+
+**P11 — Research proposal**
+> Do Phase 11. Write paper/proposal/proposal.md: a standalone 3–5 page research proposal
+> covering motivation, background, research question, three falsifiable hypotheses,
+> methodology overview, expected contributions, and a brief timeline. Use the framing from
+> CLAIMS.md if Phase 3 is done; otherwise use STATE.md. No invented results.
+
+**P12 — Methods document**
+> Do Phase 12. Write paper/methods/methods.md: a standalone 5–8 page technical methods
+> document describing exactly what was built and run. Primary sources are
+> docs/architecture-overview.md, docs/paper-notes.md, configs/, and src/. Describe the
+> actual implementation, not the spec. Every number must trace to a config or source file.
+
+**P14-partial — Supplementary (non-blocked sections)**
+> Do the non-blocked parts of Phase 14: dataset statistics, provider table, hyperparameter
+> tables, window/split counts, compute log. Write paper/supplementary/supplementary.md.
+> Leave result ablation tables as clearly-labelled stubs.
+
+**P16a — Advisor slides**
+> Do Phase 16, advisor deck only. Write paper/slides/advisor_deck.md as Marp-compatible
+> Markdown. 20–25 slides: RQ, motivation, gap, method, dataset, current results (honest,
+> with caveats), known issues, what's next, questions for Prof. Ibrahim.
+> Confirm it compiles: marp --pdf paper/slides/advisor_deck.md
+
+**P16b — Conference slides (scaffold)**
+> Scaffold the conference deck (paper/slides/conference_deck.md) with slide titles and
+> one-line content notes. Mark result slides as [TBD — after Phase 13].
+
+**P17 — DCLDE abstract**
+> Do Phase 17. Write paper/abstract/dclde_abstract.md: a 250–500 word DCLDE 2027 workshop
+> abstract. Use best current numbers from STATE.md, mark as preliminary if experiments are
+> not yet clean. No invented numbers.
+
+**P18 — Reproducibility package**
+> Do Phase 18. Update README.md to remove the "Scaffold only" text and add a real Quickstart
+> section. Write paper/repro/REPRODUCE.md, SEEDS.md, and COMPUTE.md. Verify all configs
+> are committed. Note the GCS-key DFO_WDLP caveat from CALLOUTS.md.
+
+**P15 — DIS final report (assembly)   [run last]**
+> Do Phase 15. Assemble paper/dis-report/dis_report.md from Phases 10–14 and the
+> manuscript sections. Show the outline with section lengths before writing the full text.
 
 **Status check (any time)**
 > Summarize where we are: phase, open BLOCKER and MAJOR call-outs, and the next step.
