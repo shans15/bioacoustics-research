@@ -23,9 +23,11 @@ HTML_FLAGS := --standalone --toc --toc-depth=2 \
               --css=https://cdn.jsdelivr.net/npm/github-markdown-css/github-markdown.css \
               --variable=margin:1in
 
-# Pandoc prose flags (PDF via tectonic)
+# Pandoc prose flags (PDF via tectonic, pdflatex mode; Lua filter converts Unicode
+# symbols to LaTeX math before the engine sees them, avoiding font/encoding errors)
 PDF_FLAGS  := --standalone --toc --toc-depth=2 \
               --pdf-engine=tectonic \
+              --lua-filter=scripts/unicode-to-latex.lua \
               -V geometry:margin=1in \
               -V fontsize=11pt \
               -V colorlinks=true \
