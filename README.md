@@ -16,7 +16,7 @@ marine sounds, and hold up at **unseen sites**, better than (a) Google's Perch 2
 
 **Paper:** [`paper/dis-report/dis_report_formatted.pdf`](paper/dis-report/dis_report_formatted.pdf)
 
-**Slides:** [`dis-submission/Hans_DIS_Slides.pdf`](dis-submission/Hans_DIS_Slides.pdf)
+**Slides:** [`paper/dis-report/Hans_DIS_Slides.pdf`](paper/dis-report/Hans_DIS_Slides.pdf)
 
 **Walkthrough video:** _coming soon_
 
@@ -39,7 +39,7 @@ Benchmarks five detector families — classical, YOLOv8n, Faster R-CNN, RT-DETR,
 
 **Paper (TMLR format):** [`paper/cv-report/tmlr/main.pdf`](paper/cv-report/tmlr/main.pdf)
 
-**Slides:** [`cap6415-finalproject-shans/Hans_CAP6415_Slides.pdf`](cap6415-finalproject-shans/Hans_CAP6415_Slides.pdf)
+**Slides:** [`paper/cv-report/Hans_CAP6415_Slides.pdf`](paper/cv-report/Hans_CAP6415_Slides.pdf)
 
 **Walkthrough video:** _coming soon_
 
