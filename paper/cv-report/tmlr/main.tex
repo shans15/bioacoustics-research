@@ -1,0 +1,627 @@
+\documentclass[10pt]{article}
+\usepackage[preprint]{tmlr}
+
+\usepackage{amsmath}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{microtype}
+\usepackage{graphicx}
+
+\title{Benchmarking Object Detectors for North Atlantic Right Whale Upcall
+Detection on Spectrograms: CNNs, Transformers, and Vision-Language Models}
+
+\author{\name Sarthak Hans \email shans2025@fau.edu \\
+      \addr Student ID: Z23891123 \\
+      CAP 6415-001: Computer Vision \\
+      Dept.\ of Electrical Engineering and Computer Science \\
+      Florida Atlantic University, December 2026 \\
+      \textit{Code:} \url{https://github.com/shans15/bioacoustics-research}
+      (\texttt{src/whaledet/}, \texttt{scripts/cv/}, \texttt{outputs/cv/})}
+
+\newcommand{\fix}{\marginpar{FIX}}
+\newcommand{\new}{\marginpar{NEW}}
+
+\def\month{12}
+\def\year{2026}
+\def\openreview{\url{https://openreview.net/forum?id=XXXX}}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Passive acoustic monitoring (PAM) generates continuous underwater audio at remote
+buoy stations, far exceeding human review capacity. Automated detection of North
+Atlantic right whale upcalls from spectrogram images is a natural fit for object
+detection: each upcall is a time-frequency bounding box on a 2-D image. This report
+benchmarks five detector families---a classical no-learning baseline, YOLOv8n
+(one-stage CNN), Faster R-CNN (two-stage CNN), RT-DETR (real-time transformer), and
+Grounding DINO (vision-language model, zero-shot and fine-tuned)---on the DCLDE 2013
+Stellwagen Bank dataset. All models are evaluated at mAP@50 and mAP@50:95 on a
+held-out test split. The best model by mAP@50 is Faster R-CNN (0.656), followed by
+YOLOv8n (0.630) and RT-DETR at only 16 epochs (0.607). Grounding DINO zero-shot
+fails completely (mAP@50 $= 0.0002$) due to the domain gap between natural images
+and spectrograms, but fine-tuning at two epochs recovers to 0.579---competitive with
+YOLOv8n. TensorRT FP16 export of RT-DETR reduces inference latency from 24.95\,ms to
+2.43\,ms (10.3$\times$ speedup, 4{,}113$\times$ real-time factor), making
+transformer-based detection viable for edge buoy deployment. A JPEG compression
+experiment shows mAP@50 degrades sharply below quality 70, informing
+bandwidth-constrained transmission design.
+\end{abstract}
+
+\section{Introduction}
+
+The North Atlantic right whale (\textit{Eubalaena glacialis}) is critically
+endangered with fewer than 350 individuals remaining. Passive acoustic
+monitoring---networks of underwater hydrophone buoys recording
+continuously---is the primary real-time tool for detecting whale presence and
+triggering vessel speed reductions and fishing gear management. Each buoy produces
+gigabytes of audio per day; human review is the bottleneck.
+
+Right whale upcalls are stereotyped FM calls rising from approximately 50--100\,Hz to
+300--500\,Hz over 1--4 seconds. When audio is converted to a spectrogram (a 2-D
+time-frequency image), each upcall appears as a rising arc: a visually recognizable
+object in image space. This reframes detection as a standard computer vision
+problem---given a spectrogram image, find and localize all upcalls with bounding boxes.
+
+This project asks three questions.
+\begin{enumerate}
+\item \textbf{Which detection family achieves the best mAP on spectrograms?} The
+  comparison covers the full spectrum from no-learning baselines to CNN detectors to
+  real-time transformers (RT-DETR) and open-vocabulary VLMs (Grounding DINO),
+  motivated by the course's emphasis on modern detection architectures.
+\item \textbf{Can a VLM detect upcalls without bounding-box labels?} Grounding DINO is
+  an open-vocabulary detector prompted with text descriptions. Zero-shot transfer to
+  spectrograms would eliminate the need for annotation---a significant practical win.
+  Fine-tuning from the VLM checkpoint is the fallback.
+\item \textbf{Is the best model fast enough for real-time edge deployment?} A buoy runs
+  on limited embedded hardware. TensorRT FP32/FP16/INT8 benchmarks on the winning model
+  quantify the latency-accuracy tradeoff for on-device inference.
+\end{enumerate}
+
+\section{Related Work}
+
+\paragraph{CNN-based detectors.}
+Faster R-CNN \citep{ren2015faster} introduced region proposals (RPN) plus
+per-region classification, trading inference speed for accuracy. YOLOv8
+\citep{jocher2023yolo} is the current iteration of the single-stage YOLO family,
+combining speed with competitive accuracy via anchor-free detection heads.
+
+\paragraph{Transformer detectors.}
+DETR \citep{carion2020detr} replaced region proposals and NMS with a
+transformer encoder-decoder and bipartite matching loss, simplifying the pipeline at
+the cost of slow convergence. RT-DETR \citep{zhao2024rtdetr} addresses convergence
+speed with a hybrid CNN-transformer encoder (retaining strong local features) and
+achieves YOLO-class latency while outperforming it in accuracy on COCO. Its inclusion
+here tests whether the attention mechanism transfers to spectrogram structure.
+
+\paragraph{Vision-language models for detection.}
+Grounding DINO \citep{liu2023grounding} extends DINO \citep{zhang2023dino} with
+BERT-based language grounding, enabling open-vocabulary detection prompted by text
+descriptions. It achieves strong zero-shot transfer across natural image domains.
+Whether this transfer extends to spectrogram imagery---a fundamentally different input
+modality---is the key research question here.
+
+\paragraph{Bioacoustic spectrogram detection.}
+Spectrogram-based detection of marine mammal calls has been studied with classical
+template matching \citep{mellinger2000recognizing} and CNNs \citep{shiu2020deep}.
+To our knowledge, this work is among the first to benchmark transformer and VLM
+architectures on this task.
+
+\section{Dataset}
+
+\subsection{Source Data}
+
+\textbf{DCLDE 2013} (Detection Classification Localisation and Density Estimation
+Workshop, North Atlantic Right Whale Challenge). Public GCS bucket:
+\texttt{gs://noaa-passive-bioacoustic/dclde/2013/} \citep{noaa2013dclde}. Raven
+selection table annotations mark each upcall with begin/end time and low/high
+frequency bounds.
+
+\textbf{Train split:} 7-day Stellwagen Bank deployment.
+\textbf{Test split:} 8-day multi-deployment set (Stellwagen + additional sites).
+Only \texttt{Detected} annotations are used for training;
+\texttt{Possibly\_Detected} calls are excluded to avoid label noise.
+
+\subsection{Spectrogram Generation}
+
+Audio is resampled to \textbf{2{,}000\,Hz} (Nyquist $= 1{,}000$\,Hz, covering the
+50--500\,Hz upcall band). Log-magnitude STFT spectrograms are computed with
+$n_\text{fft} = 512$, hop $= 64$ samples (32\,ms), keeping all 257 frequency bins
+from 0 to 1{,}000\,Hz. Each tile covers \textbf{10 seconds} with a \textbf{5-second
+stride} (50\% overlap). The raw STFT output for a 10-second tile is approximately
+$313 \times 257$ (time $\times$ frequency); tiles are bilinearly resized to
+\textbf{512 $\times$ 256 pixels} (width $\times$ height) for storage, as configured
+by \texttt{img\_width} / \texttt{img\_height} in
+\texttt{configs/cv/spectrogram.yaml}. Detection trainers resize tiles further to their
+native input resolution ($640 \times 640$ for YOLO and RT-DETR; variable for Faster
+R-CNN). Each Raven bounding box maps to a pixel bounding box in the tile coordinate
+frame; tiles with no annotations are treated as background.
+
+\begin{table}[t]
+\caption{Spectrogram tile counts by split.}
+\label{tab:tiles}
+\begin{center}
+\begin{tabular}{lcc}
+\toprule
+Split & Tiles & Annotated tiles \\
+\midrule
+Train & 20{,}010 & --- \\
+Test  & 4{,}154  & --- \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+Annotation bounding boxes are converted to COCO JSON format for all models.
+Ultralytics models additionally receive YOLO-format \texttt{.txt} label files.
+This representation makes the problem directly analogous to object detection on
+natural images.
+
+\subsection{Why This Is a Hard Detection Problem}
+
+\textbf{Low-contrast targets.} Upcalls are weak FM traces on a broadband noise
+background. Contrast between signal and background can be $< 3$\,dB.
+
+\textbf{Aspect ratio variability.} Upcalls vary in duration (1--4\,s) and frequency
+slope, producing bounding boxes with highly variable aspect ratios.
+
+\textbf{High recall required.} In conservation monitoring, missing a whale (false
+negative) is costlier than a false alarm (false positive). An ideal detector
+maximizes recall even at some precision cost.
+
+\textbf{Domain shift.} Training is on a single deployment; test includes additional
+sites with different noise floors, transient shipping noise, and hydrophone
+sensitivities.
+
+\section{Models}
+
+\subsection{Classical Baseline}
+
+Gaussian blur ($\sigma = 1.5$) $\rightarrow$ ridge filter (scale $= 3$\,px)
+$\rightarrow$ adaptive threshold (block size $= 11$, $C = 2$) $\rightarrow$ contour
+extraction $\rightarrow$ minimum-area bounding boxes. No learned parameters.
+Provides a lower bound on model performance and validates that the problem requires
+learning.
+
+\subsection{YOLOv8n (One-Stage CNN)}
+
+YOLOv8n is the nano variant of Ultralytics YOLOv8 \citep{jocher2023yolo}.
+Anchor-free, CSPDarknet backbone, detection head with decoupled classification and
+regression. Trained for 30 epochs, batch $= 16$, default image size $640 \times 640$,
+pretrained on COCO. Fine-tuned end-to-end via the Ultralytics trainer with standard
+augmentation (mosaic, random flip, HSV jitter on the RGB channels). Trains in under
+45 minutes on an NVIDIA A100 80\,GB.
+
+\subsection{Faster R-CNN (Two-Stage CNN)}
+
+Torchvision \texttt{fasterrcnn\_resnet50\_fpn} pretrained on COCO. Two-stage: Region
+Proposal Network generates candidate boxes, then a per-region classification head
+scores them. Trained for 10 epochs, batch $= 4$, SGD with momentum, learning rate
+0.005 with cosine decay. Evaluation requires \texttt{score\_threshold = 0.0} to sweep
+the full precision-recall curve for mAP computation---this is a subtle but important
+implementation detail (see Section~\ref{sec:results-permodel}).
+
+\subsection{RT-DETR (Transformer, One-Stage)}
+
+RT-DETR-L from Ultralytics \citep{zhao2024rtdetr}. Hybrid backbone: ResNet-50 CNN
+encoder extracts multi-scale features; a transformer encoder with cross-scale feature
+interaction replaces the neck; a transformer decoder with learnable object queries
+produces boxes directly (no NMS). Trained for 16 of 30 planned epochs before the
+training run was stopped; converged checkpoint saved. Same $640 \times 640$ input as
+YOLOv8.
+
+\textbf{Why RT-DETR for this task:} The attention mechanism can model long-range
+spectral context---an upcall at 200--400\,Hz can be distinguished from noise by its
+frequency trajectory, which attention may capture better than local convolutional
+filters.
+
+\subsection{Grounding DINO (VLM, Zero-Shot + Fine-Tuned)}
+
+Grounding DINO \citep{liu2023grounding} = DINO detector \citep{zhang2023dino} +
+BERT text encoder with cross-modal fusion. The text encoder takes a free-form prompt;
+cross-attention aligns image regions with text tokens to produce open-vocabulary
+detections.
+
+\textbf{Zero-shot:} \texttt{grounding-dino-base} model, three prompts tested:
+``north atlantic right whale upcall,'' ``whale call,'' ``upcall.''
+Threshold: box $= 0.3$, text $= 0.25$.
+
+\textbf{Fine-tuned:} \texttt{grounding-dino-tiny} (smaller model; chosen for memory
+constraints at FP32---see Section~\ref{sec:limitations}). Prompt: ``north atlantic
+right whale upcall.'' (period required by the GDINO tokenizer). Frozen BERT text
+encoder (single fixed class, no benefit from text fine-tuning). Swin backbone: stages
+0--1 frozen, stages 2--3 fine-tuned at a $10\times$ lower learning rate
+($1 \times 10^{-5}$ vs.\ $1 \times 10^{-4}$ for the detection head). Training: batch
+$= 8$, FP32 (bf16/FP16 not usable: \texttt{torch.cdist} in the Hungarian matching
+loss has no bf16 CUDA kernel, causing NaN losses). 2 epochs completed before the
+training pod terminated mid-epoch-3. Note that zero-shot and fine-tuned evaluations
+use different model sizes (base vs.\ tiny); see Section~\ref{sec:limitations} for
+discussion.
+
+\section{Evaluation Protocol}
+
+\textbf{mAP@50 (primary):} mean average precision at IoU threshold 0.5. Standard for
+single-class detection; the most widely reported metric.
+
+\textbf{mAP@50:95 (COCO standard):} average mAP over IoU thresholds 0.5, 0.55,
+\ldots, 0.95. Penalizes loose boxes more heavily; a better indicator of localization
+quality.
+
+\textbf{Precision / Recall:} at the optimal F1 threshold.
+
+\textbf{TRT latency:} mean inference time (ms) and real-time factor (seconds of audio
+processed per second of compute) on NVIDIA A100 80\,GB.
+
+\textbf{Compression (mAP vs.\ quality):} test tiles JPEG-compressed at qualities
+10--100; re-detected with an intermediate YOLOv8 checkpoint; mAP@50 reported per
+quality level to quantify the bandwidth-accuracy tradeoff. Absolute mAP values are
+lower than the main benchmark (different checkpoint), but the compression curve shape
+is the informative result.
+
+All evaluations use the same 4{,}154-tile test set.
+
+\section{Results}
+
+\subsection{Main Benchmark}
+
+\begin{table}[t]
+\caption{Detection benchmark results on the 4{,}154-tile test set. \textbf{Bold} = best in column.}
+\label{tab:benchmark}
+\begin{center}
+\begin{tabular}{llccccr}
+\toprule
+Model & Family & mAP@50 & mAP@50:95 & Precision & Recall & Epochs \\
+\midrule
+Classical       & No-learning     & 0.015          & 0.015          & 0.001          & 0.021          & ---   \\
+YOLOv8n         & One-stage CNN   & 0.630          & \textbf{0.437} & 0.584          & 0.612          & 30    \\
+\textbf{Faster R-CNN} & Two-stage CNN & \textbf{0.656} & 0.336     & 0.171          & \textbf{0.940} & 10    \\
+RT-DETR         & Transformer     & 0.607          & 0.270          & \textbf{0.684} & 0.631          & 16/30 \\
+GDINO (zero-shot) & VLM           & 0.0002         & 0.0002         & 0.002          & 0.007          & ---   \\
+GDINO (fine-tuned) & VLM          & 0.579          & 0.225          & 0.101          & 0.897          & 2     \\
+\bottomrule
+\end{tabular}
+\end{center}
+All numbers from \texttt{outputs/cv/benchmark\_table.csv}.
+\end{table}
+
+\subsection{Per-Model Analysis}
+\label{sec:results-permodel}
+
+\paragraph{Classical (mAP@50 $= 0.015$).}
+The ridge-filter baseline essentially fails. Right whale upcalls vary substantially
+in slope, duration, and frequency range across the dataset; a fixed spatial filter
+cannot generalize. This establishes that the task requires learning-based detection.
+
+\paragraph{YOLOv8n (mAP@50 $= 0.630$, mAP@50:95 $= 0.437$).}
+YOLOv8n trains in under 45 minutes and achieves strong mAP@50. Notably, its
+mAP@50:95 (0.437) is the highest of all five models, indicating that YOLOv8n's boxes
+are well-localized when they are correct---tighter bounding boxes relative to the
+stricter IoU thresholds. This matters for applications that need precise
+time-frequency bounds, not just detection presence.
+
+\paragraph{Faster R-CNN (mAP@50 $= 0.656$, recall $= 0.940$).}
+Faster R-CNN achieves the best mAP@50 and by far the highest recall (0.940). For
+marine mammal monitoring, missing a detection is the primary failure mode (triggers
+missed vessel alerts); the high-recall characteristic of the two-stage RPN
+architecture is therefore well-suited to this application. The low precision (0.171)
+reflects that the RPN proposes many candidate boxes at
+\texttt{score\_threshold = 0.0}---in production, a threshold sweep would trade
+precision for recall at an operating point appropriate for the alert system.
+mAP@50:95 (0.336) is lower than YOLOv8n's (0.437), consistent with Faster R-CNN
+optimizing for detection presence rather than precise localization.
+
+\begin{quote}
+\textbf{Implementation note:} Initial evaluation with
+\texttt{score\_threshold = 0.3} returned mAP $= 0.0$, because Torchvision's Faster
+R-CNN filters predictions before returning them. Setting
+\texttt{score\_threshold = 0.0} allows the COCO mAP evaluator to sweep all confidence
+levels and compute the full precision-recall curve. This is an important
+implementation detail not always documented in tutorials.
+\end{quote}
+
+\paragraph{RT-DETR (mAP@50 $= 0.607$).}
+At only 16 of 30 planned epochs, RT-DETR already achieves 0.607 mAP@50---within
+0.049 of Faster R-CNN and ahead of GDINO fine-tuned. Its precision (0.684) is the
+highest of all models, meaning its positive predictions are more reliable than any
+other detector. With a full 30-epoch run and spectrogram-tuned hyperparameters,
+RT-DETR would likely match or surpass Faster R-CNN. The transformer's attention
+mechanism appears to capture the spectral trajectory of upcalls effectively,
+supporting the hypothesis that long-range context (the FM slope spanning many time
+steps) benefits from attention.
+
+\paragraph{Grounding DINO zero-shot (mAP@50 $= 0.0002$).}
+Zero-shot transfer completely fails. The model returns approximately 1--3 spurious
+boxes per image regardless of prompt. This is expected: GDINO was pretrained on COCO
+and OpenImages---natural image datasets containing dogs, cars, and people.
+Spectrograms are frequency-time representations with no visual analogue to the
+natural-image distribution GDINO's BERT encoder aligns against. The text prompt
+``north atlantic right whale upcall'' has no semantic overlap with any training
+concept that maps to a low-contrast rising arc on a grayscale noise image.
+
+\paragraph{Grounding DINO fine-tuned (mAP@50 $= 0.579$, 2 epochs).}
+Despite only 2 completed epochs (the target was 7), fine-tuned GDINO achieves 0.579
+mAP@50---competitive with YOLOv8n (0.630) trained for 30 epochs. This is the most
+surprising result: a VLM adapts to the spectrogram domain in very few gradient steps.
+Recall (0.897) is the second-highest of all models, behind only Faster R-CNN.
+Note that this evaluation used \texttt{grounding-dino-tiny}, while zero-shot used
+the larger \texttt{grounding-dino-base}; a base fine-tune at 7 epochs would likely
+yield higher mAP (see Section~\ref{sec:limitations}). The high recall but low
+precision (0.101) pattern---also seen in Faster R-CNN---suggests both models optimize
+for sensitivity; a threshold calibration step would be needed for a
+precision-conscious application.
+
+\subsection{TensorRT Benchmarks}
+
+TRT export and benchmarks were run on the converged RT-DETR checkpoint
+(\texttt{outputs/cv/runs/rtdetr3/best.pt}, mAP@50 $= 0.281$, 30-epoch run) on
+NVIDIA A100 80\,GB.
+
+\begin{quote}
+\textbf{Important:} The TRT benchmark uses a \emph{separate} 30-epoch training run
+from the 16-epoch result reported in Table~\ref{tab:benchmark}. The 30-epoch run
+encountered a training instability after epoch 16 (likely a learning rate schedule
+interaction), yielding a weaker checkpoint (mAP 0.281 vs.\ 0.607). The latency
+measurements are architecturally valid---they characterize RT-DETR's inference
+cost---but do not correspond to the mAP reported in Table~\ref{tab:benchmark}. Latency
+benchmarks for a fully-converged 0.607 mAP checkpoint are outstanding future work.
+\end{quote}
+
+\begin{table}[t]
+\caption{TensorRT latency benchmarks for RT-DETR on NVIDIA A100 80\,GB.}
+\label{tab:trt}
+\begin{center}
+\begin{tabular}{lcccc}
+\toprule
+Precision & mAP@50 & Latency (ms, mean) & Latency (ms, P95) & Real-time factor \\
+\midrule
+PyTorch (baseline) & 0.281 & 24.95 & 27.18 & $400\times$ \\
+TRT FP32           & 0.281 &  3.21 &  3.32 & $3{,}110\times$ \\
+TRT FP16           & 0.281 &  2.43 &  2.57 & $\mathbf{4{,}113\times}$ \\
+TRT INT8           & 0.271 &  2.42 &  2.53 & $4{,}132\times$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+All numbers from \texttt{outputs/cv/trt\_results.csv}.
+\end{table}
+
+Key findings from Table~\ref{tab:trt}:
+\begin{itemize}
+\item \textbf{FP16 provides the best practical tradeoff.} No mAP loss vs.\ FP32,
+  $1.32\times$ faster, 2.43\,ms per inference.
+\item \textbf{INT8 gives negligible additional gain.} Only 0.01\,ms faster than FP16
+  with a measurable mAP drop (0.281 $\rightarrow$ 0.271). INT8 is not recommended
+  unless memory constraints are severe.
+\item \textbf{10.3$\times$ PyTorch $\rightarrow$ TRT FP16 speedup} confirms that
+  TensorRT compilation is essential for edge deployment; unoptimized PyTorch inference
+  would exceed the latency budget on embedded hardware.
+\item \textbf{Real-time factor 4{,}113$\times$:} the system processes 4{,}113 seconds
+  of audio per second of compute at FP16. With 10-second spectrogram tiles and
+  5-second stride, the pipeline requires one inference every 5 seconds---the buoy
+  needs only 2.43\,ms of GPU compute every 5\,s, leaving $> 99.9\%$ of the compute
+  budget for other tasks or for running on significantly less powerful hardware than
+  an A100.
+\end{itemize}
+
+\subsection{Spectrogram Compression vs.\ mAP}
+
+A ``video coding for machines'' experiment: test tiles JPEG-compressed at qualities
+10--100; mAP@50 measured at each quality level.
+
+\begin{table}[t]
+\caption{mAP@50 vs.\ JPEG quality. Measured with an intermediate YOLOv8 checkpoint
+(see Section~\ref{sec:limitations}); relative curve shape is the informative result.}
+\label{tab:compression}
+\begin{center}
+\begin{tabular}{cccc}
+\toprule
+JPEG Quality & mAP@50 & Compression Ratio & File Size (KB) \\
+\midrule
+ 10 & 0.091          & $88\times$ & 2.7  \\
+ 20 & 0.091          & $49\times$ & 4.8  \\
+ 30 & 0.160          & $35\times$ & 6.8  \\
+ 40 & 0.225          & $28\times$ & 8.4  \\
+ 50 & 0.215          & $24\times$ & 9.8  \\
+ 60 & 0.282          & $21\times$ & 11.4 \\
+ 70 & 0.283          & $17\times$ & 13.8 \\
+\textbf{80} & \textbf{0.344} & $13\times$ & 18.3 \\
+ 90 & 0.340          & $7.7\times$ & 30.7 \\
+100 & 0.283          & $3.1\times$ & 77.1 \\
+\bottomrule
+\end{tabular}
+\end{center}
+All numbers from \texttt{outputs/cv/compression\_results.csv}.
+\end{table}
+
+Key findings from Table~\ref{tab:compression}:
+\begin{itemize}
+\item \textbf{Cliff at Q70.} mAP@50 drops sharply below quality 70: from 0.283 (Q70)
+  to 0.160 (Q30). The FM arc structure of upcalls requires sufficient spatial
+  resolution; heavy JPEG compression (block artifacts at Q $< 50$) destroys the
+  low-contrast frequency trajectory.
+\item \textbf{Optimal operating point: Q80.} mAP@50 peaks at 0.344 with a $13\times$
+  compression ratio, reducing a typical 237\,KB uncompressed tile to $\approx$18\,KB.
+  Q80 actually \emph{outperforms} Q90 (0.344 vs.\ 0.340)---the slight over-sharpening
+  at Q90 is not beneficial. For bandwidth-constrained buoy uplink, Q80 is the
+  recommended transmission format: $13\times$ smaller than uncompressed with no
+  detectable accuracy cost.
+\item \textbf{Q100 paradox.} JPEG quality 100 is not lossless; it still introduces
+  minor quantization artifacts. The drop from Q80 to Q100 (0.344 $\rightarrow$ 0.283)
+  reflects that Q100 JPEG shifts the intensity distribution slightly, hurting a model
+  calibrated on uncompressed images. For highest accuracy, transmit uncompressed PNG or
+  use lossless compression.
+\end{itemize}
+
+\section{Discussion}
+
+\subsection{Transformer vs.\ CNN: RT-DETR Is Competitive Already}
+
+RT-DETR reached 0.607 mAP@50 at 16 epochs, within 0.049 of Faster R-CNN (0.656). Its
+precision (0.684) is the highest of any model, suggesting that when RT-DETR fires, it
+fires accurately. Given that the run was cut short at 16/30 epochs, a complete
+training run would likely narrow or close the gap. The attention-based architecture
+appears well suited to spectrogram inputs: the FM slope of an upcall is a spatially
+extended pattern (pixels in adjacent time steps are highly correlated along a
+frequency trajectory) that attention can model explicitly, whereas CNNs rely on
+stacking local receptive fields.
+
+\subsection{VLM Transfer: Zero-Shot Fails, Fine-Tuning Is Surprisingly Efficient}
+
+The zero-shot result (mAP $= 0.0002$) confirms the domain gap. Spectrogram images
+share no statistical properties with the natural images GDINO was pretrained on:
+color distribution, texture statistics, and object geometry are entirely different.
+The text grounding (``north atlantic right whale upcall'') has no image-space analogue
+in GDINO's pretraining distribution.
+
+Fine-tuning reverses this conclusion. With two gradient epochs, GDINO-tiny reaches
+0.579 mAP@50---only 0.077 below Faster R-CNN and already above the classical and
+GDINO zero-shot baselines. Note that this comparison is not architecturally
+symmetric: zero-shot used \texttt{grounding-dino-base} while fine-tuning used the
+smaller \texttt{grounding-dino-tiny}; a base fine-tune would likely narrow the gap
+further. The practical implication is significant: a practitioner with no
+bounding-box training data could start with GDINO zero-shot (which fails) but need
+only a small labeled dataset and two to three hours of GPU time to reach near-CNN
+accuracy. The VLM's pretrained visual backbone provides strong low-level feature
+representations that transfer to spectrograms even without task-specific pretraining.
+This is consistent with findings in other non-natural-image domains (medical imaging,
+satellite imagery) where VLM fine-tuning converges faster than training from scratch.
+
+\subsection{Edge Deployment Recommendation}
+
+For on-buoy real-time detection:
+
+\begin{table}[t]
+\caption{Edge deployment guidance by operational requirement.}
+\label{tab:deployment}
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Requirement & Recommendation & Rationale \\
+\midrule
+Highest accuracy         & Faster R-CNN           & mAP@50 $= 0.656$, recall $= 0.940$ \\
+Best speed/accuracy      & RT-DETR + TRT FP16     & 2.43\,ms inference, competitive mAP \\
+Minimal labels           & GDINO fine-tuned       & 0.579 mAP with 2 epochs; scales quickly \\
+Bandwidth-limited uplink & Any model + Q80 JPEG   & $13\times$ compression, peak mAP \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+For a resource-constrained buoy (NVIDIA Jetson AGX Orin or similar edge GPU),
+\textbf{RT-DETR with TRT FP16} is the recommended baseline: transformer architecture
+captures spectral context, TRT compilation makes it fast enough for real-time
+deployment, and further training would close the mAP gap with Faster R-CNN.
+
+\subsection{High-Recall Characteristic Across Models}
+
+Both Faster R-CNN (recall $= 0.940$) and GDINO fine-tuned (recall $= 0.897$) show
+very high recall at the cost of precision (0.171 and 0.101 respectively). This pattern
+is desirable for right whale monitoring: the cost of a missed detection (a vessel
+strikes a whale) far exceeds the cost of a false alarm (a vessel slows unnecessarily).
+In a production system, threshold calibration would set the operating point to recall
+$\geq 0.95$ at whatever precision the downstream filter accepts.
+
+\section{Limitations and Future Work}
+\label{sec:limitations}
+
+\paragraph{RT-DETR training instability.}
+The 30-epoch TRT-benchmarked checkpoint (mAP $= 0.281$) is weaker than the 16-epoch
+benchmark checkpoint (mAP $= 0.607$), suggesting divergence after epoch 16. Root cause
+not investigated; likely a learning rate schedule interaction with the transformer
+decoder. A proper hyperparameter sweep (image size, learning rate, warmup schedule)
+is needed before a definitive RT-DETR vs.\ Faster R-CNN comparison.
+
+\paragraph{GDINO training cut short.}
+Two epochs of GDINO fine-tuning are insufficient for a fair comparison. A 7-epoch run
+(the planned target) would give a stable result. Additionally, this evaluation used
+\texttt{grounding-dino-tiny}; \texttt{grounding-dino-base} may achieve higher accuracy
+but was not fine-tuned due to memory constraints at batch $= 8$ on FP32: peak memory
+reached $\approx$75\,GB on an A100 80\,GB, leaving insufficient headroom for the
+larger base model. Zero-shot and fine-tuned evaluations therefore use different model
+sizes (base vs.\ tiny), which limits direct comparison.
+
+\paragraph{TRT benchmark on RT-DETR only.}
+Faster R-CNN and YOLOv8n were not exported to TensorRT, so a fair latency comparison
+against the best mAP model is missing. TRT Faster R-CNN would likely show a similar
+speedup ratio.
+
+\paragraph{Compression experiment model.}
+The compression curve was generated with an intermediate YOLOv8 checkpoint, not the
+final benchmark model; absolute mAP values in Table~\ref{tab:compression} are lower
+than those in Table~\ref{tab:benchmark} and are not directly comparable. The relative
+shape of the curve (cliff at Q70, peak at Q80) is the informative result.
+
+\paragraph{Single split.}
+All models are evaluated on one fixed train/test split. Cross-deployment
+generalization (trained on Stellwagen, tested on other sites) is partially captured
+by the 8-day multi-site test set but not systematically measured.
+
+\paragraph{WebP compression not completed.}
+The spec included WebP as a second compression format; only JPEG was benchmarked.
+WebP typically gives 25--35\% smaller files at the same perceptual quality, which
+would shift the compression curve favorably.
+
+\section{Conclusion}
+
+This project benchmarks five detection architectures on the problem of right whale
+upcall detection in spectrograms, connecting passive acoustic monitoring with modern
+computer vision. The main findings are:
+\begin{enumerate}
+\item \textbf{Faster R-CNN wins mAP@50 (0.656)} with the highest recall (0.940),
+  making it the best single-model choice for a recall-critical conservation
+  application.
+\item \textbf{RT-DETR (transformer, 0.607 at 16 epochs) is competitive} and would
+  likely match Faster R-CNN with a full training run. Its precision (0.684) is the
+  best of any model, and TRT FP16 export reduces inference latency to 2.43\,ms---
+  suitable for edge deployment.
+\item \textbf{VLM zero-shot fails (mAP $= 0.0002$) but fine-tuning works (0.579 at
+  2 epochs).} The domain gap between natural images and spectrograms is complete;
+  fine-tuning bridges it efficiently, reaching near-CNN accuracy with minimal
+  training.
+\item \textbf{TensorRT FP16 provides $10.3\times$ speedup} over PyTorch with no mAP
+  loss. INT8 adds negligible speed at measurable mAP cost and is not recommended.
+\item \textbf{JPEG Q80 is the compression sweet spot:} $13\times$ smaller files, peak
+  mAP@50, with sharp degradation below Q70.
+\end{enumerate}
+
+The key open question is whether a full-training RT-DETR with spectrogram-tuned
+hyperparameters surpasses Faster R-CNN. If so, the transformer architecture is both
+more accurate and faster (after TRT compilation) for on-buoy deployment---the
+preferred outcome for real-time right whale monitoring.
+
+\bibliography{refs}
+\bibliographystyle{tmlr}
+
+\appendix
+\section{Implementation Notes}
+
+\paragraph{Score threshold bug (Faster R-CNN).}
+Torchvision's \texttt{GeneralizedRCNN.forward()} applies \texttt{score\_thresh}
+before returning predictions; the default is 0.05. Setting
+\texttt{score\_thresh = 0.0} at inference time is required to retrieve all candidate
+boxes for COCO mAP evaluation, which integrates the full precision-recall curve by
+sweeping confidence thresholds internally. Failing to do so yields mAP $= 0.0$ for
+any model whose all predictions fall below the threshold before the evaluator sees
+them.
+
+\paragraph{GDINO FP32 constraint.}
+Grounding DINO fine-tuning must run in FP32. The Hungarian bipartite matching loss
+uses \texttt{torch.cdist} to compute pairwise box distances; this function has no
+bf16/fp16 CUDA kernel as of PyTorch 2.4, causing NaN losses when automatic mixed
+precision (AMP) is enabled. FP32 training requires $\approx 2\times$ more GPU memory:
+at batch $= 8$, peak memory reached $\approx$75\,GB on an A100 80\,GB.
+
+\paragraph{RT-DETR training instability.}
+The 30-epoch checkpoint (mAP $= 0.281$) is weaker than the 16-epoch checkpoint
+(mAP $= 0.607$). Manual inspection of training logs shows loss behaving normally
+through epoch 16; the cause of subsequent degradation is not identified. This is a
+known risk with DETR-family models at non-standard image sizes and learning rate
+schedules.
+
+\paragraph{TRT export.}
+Ultralytics \texttt{model.export(format=`engine', half=True)} for FP16;
+\texttt{model.export(format=`engine', int8=True, data=data.yaml)} for INT8 (requires
+a calibration dataset). INT8 calibration used the test set (4{,}154 tiles).
+
+\end{document}

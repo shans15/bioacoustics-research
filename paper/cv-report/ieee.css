@@ -1,0 +1,277 @@
+/* IEEE-style conference paper — for use with md-to-pdf / Puppeteer */
+
+@page {
+  size: letter;
+  margin: 0.75in 0.75in 0.9in 0.75in;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* ── Page chrome ─────────────────────────────────────────────────── */
+html, body {
+  font-family: "Times New Roman", Times, serif;
+  font-size: 10pt;
+  line-height: 1.35;
+  color: #000;
+  margin: 0;
+  padding: 0;
+}
+
+/* ── Two-column body wrapper ─────────────────────────────────────── */
+/* Everything after the header div flows in two columns */
+body > *:not(.paper-header):not(.abstract-block):not(.paper-rule) {
+  /* columns applied below via a wrapper trick */
+}
+
+/* Use multi-column on the body but exempt header elements */
+.paper-header,
+.abstract-block,
+.paper-rule {
+  display: block;
+  width: 100%;
+}
+
+/* Two-column starts below the rule — applied to body */
+body {
+  columns: 2;
+  column-gap: 0.28in;
+}
+
+/* Force header elements to span both columns */
+.paper-header,
+.abstract-block,
+.paper-rule {
+  column-span: all;
+}
+
+/* ── Paper header (title + author) ───────────────────────────────── */
+.paper-header {
+  text-align: center;
+  margin-bottom: 8pt;
+}
+
+.paper-header h1 {
+  font-family: "Times New Roman", Times, serif;
+  font-size: 18pt;
+  font-weight: bold;
+  line-height: 1.2;
+  margin: 0 0 6pt 0;
+  text-align: center;
+  letter-spacing: -0.01em;
+}
+
+.paper-header p {
+  font-size: 11pt;
+  margin: 0 0 2pt 0;
+  text-align: center;
+}
+
+/* author name bold */
+.paper-header p:first-of-type {
+  font-size: 12pt;
+}
+
+/* course/affiliation line */
+.paper-header p:last-of-type {
+  font-size: 9pt;
+  color: #333;
+}
+
+/* ── Abstract block ──────────────────────────────────────────────── */
+.abstract-block {
+  border-top: 1pt solid #000;
+  border-bottom: 1pt solid #000;
+  padding: 5pt 0.5in;
+  margin-bottom: 8pt;
+  font-size: 9.5pt;
+  line-height: 1.3;
+  text-align: justify;
+}
+
+.abstract-block p {
+  margin: 0 0 4pt 0;
+  text-align: justify;
+}
+
+.abstract-block p:last-child {
+  margin: 0;
+  font-style: italic;
+  font-size: 9pt;
+}
+
+/* ── Thin rule separator ─────────────────────────────────────────── */
+.paper-rule {
+  border-top: 0.5pt solid #000;
+  margin-bottom: 6pt;
+}
+
+/* ── Section headings (in two-column flow) ───────────────────────── */
+h2 {
+  font-family: "Times New Roman", Times, serif;
+  font-size: 11pt;
+  font-weight: bold;
+  font-variant: small-caps;
+  text-align: center;
+  margin: 10pt 0 4pt 0;
+  break-after: avoid;
+  letter-spacing: 0.04em;
+}
+
+h3 {
+  font-family: "Times New Roman", Times, serif;
+  font-size: 10pt;
+  font-style: italic;
+  font-weight: bold;
+  margin: 7pt 0 2pt 0;
+  break-after: avoid;
+}
+
+h4 {
+  font-family: "Times New Roman", Times, serif;
+  font-size: 10pt;
+  font-style: italic;
+  margin: 5pt 0 2pt 0;
+  break-after: avoid;
+}
+
+/* ── Body text ───────────────────────────────────────────────────── */
+p {
+  margin: 0 0 5pt 0;
+  text-align: justify;
+  hyphens: auto;
+  orphans: 2;
+  widows: 2;
+  font-size: 10pt;
+}
+
+/* ── Horizontal rules inside body → thin decorative rule ─────────── */
+hr {
+  border: none;
+  border-top: 0.5pt solid #ccc;
+  margin: 6pt 0;
+}
+
+/* ── Tables (span both columns) ──────────────────────────────────── */
+table {
+  column-span: all;
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 9pt;
+  font-family: "Times New Roman", Times, serif;
+  margin: 6pt 0 10pt 0;
+  break-inside: avoid;
+}
+
+caption {
+  font-size: 9pt;
+  font-weight: bold;
+  font-variant: small-caps;
+  text-align: center;
+  caption-side: top;
+  margin-bottom: 3pt;
+  letter-spacing: 0.04em;
+}
+
+thead tr {
+  border-top: 1.5pt solid #000;
+  border-bottom: 0.75pt solid #000;
+}
+
+th {
+  font-weight: bold;
+  text-align: center;
+  padding: 3pt 5pt;
+  background: transparent;
+  font-size: 9pt;
+}
+
+tbody tr {
+  border-bottom: none;
+}
+
+tbody tr:last-child {
+  border-bottom: 1.5pt solid #000;
+}
+
+td {
+  padding: 2pt 5pt;
+  text-align: left;
+  vertical-align: top;
+}
+
+td:not(:first-child) {
+  text-align: center;
+}
+
+/* ── Code / pre ──────────────────────────────────────────────────── */
+code {
+  font-family: "Courier New", Courier, monospace;
+  font-size: 8.5pt;
+  background: #f4f4f4;
+  padding: 0 2pt;
+  border-radius: 1pt;
+}
+
+pre {
+  font-family: "Courier New", Courier, monospace;
+  font-size: 8.5pt;
+  background: #f4f4f4;
+  border: 0.5pt solid #ccc;
+  padding: 4pt 6pt;
+  margin: 4pt 0 6pt 0;
+  white-space: pre-wrap;
+  break-inside: avoid;
+  column-span: all;
+}
+
+/* ── Lists ───────────────────────────────────────────────────────── */
+ul, ol {
+  margin: 2pt 0 4pt 0;
+  padding-left: 14pt;
+  font-size: 10pt;
+}
+
+li {
+  margin-bottom: 2pt;
+  text-align: justify;
+}
+
+/* ── Blockquotes (generic) ───────────────────────────────────────── */
+blockquote {
+  border-left: 2pt solid #ccc;
+  margin: 4pt 0 6pt 8pt;
+  padding-left: 8pt;
+  color: #333;
+  font-size: 9.5pt;
+}
+
+/* ── Table captions (TABLE I: ...) ───────────────────────────────── */
+p.table-caption {
+  column-span: all;
+  text-align: center;
+  font-variant: small-caps;
+  font-weight: bold;
+  font-size: 9pt;
+  letter-spacing: 0.04em;
+  margin: 10pt 0 2pt 0;
+}
+
+/* ── References section ──────────────────────────────────────────── */
+h2 + ul,
+h2 + ol {
+  font-size: 8.5pt;
+  line-height: 1.3;
+}
+
+/* ── Inline formatting ───────────────────────────────────────────── */
+strong { font-weight: bold; }
+em     { font-style: italic; }
+
+/* ── Print polish ────────────────────────────────────────────────── */
+@media print {
+  h2, h3, h4 { break-after: avoid; }
+  table, pre  { break-inside: avoid; }
+  p           { orphans: 3; widows: 3; }
+}

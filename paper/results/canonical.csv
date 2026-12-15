@@ -1,0 +1,6 @@
+model,novelty_auroc_near,novelty_auroc_near_ci_lo,novelty_auroc_near_ci_hi,novelty_auroc_far,novelty_auroc_far_ci_lo,novelty_auroc_far_ci_hi,fpr_at_95tpr,fpr_at_95tpr_near,cluster_purity_KW_OKW,cluster_purity_UndBio,heldout_provider_f1_seen_f1,heldout_provider_f1_heldout_f1,embedding_std_mean,provider_leakage,species_from_site,discovery_curve_auc_all,discovery_curve_auc_KW_OKW,discovery_curve_auc_UndBio,source_csv
+Perch,0.5555,0.5419,0.5690,0.6269,0.6201,0.6336,0.8229,0.8938,1.0000,1.0000,,,0.0742,0.7100,0.5358,0.5788,0.5158,0.5900,perch.csv
+Supervised,0.6285,0.6151,0.6428,0.4828,0.4760,0.4896,0.9422,0.9428,1.0000,1.0000,0.4520,0.0010,0.2126,0.9769,0.7816,0.5458,0.6519,0.5211,supervised_v2.csv
+SimCLR ep150,0.6370,0.6256,0.6485,0.5469,0.5402,0.5534,0.8652,0.8494,1.0000,1.0000,0.1820,0.0040,89.6774,0.7983,0.5213,0.5831,0.6538,0.5667,simclr_ep150.csv
+BioSite h_bio,0.5416,0.5286,0.5562,0.4649,0.4585,0.4718,0.9315,0.9568,1.0000,1.0000,0.4571,0.0824,0.8970,0.9900,0.7747,0.5277,0.5861,0.5141,biosite_v3_bio.csv
+BioSite h_site,0.5804,0.5676,0.5939,0.5434,0.5365,0.5498,0.8957,0.9385,1.0000,1.0000,0.4298,0.0224,0.9275,0.9930,0.7731,0.5706,0.6019,0.5633,biosite_v3_site.csv
