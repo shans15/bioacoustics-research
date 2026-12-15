@@ -1,16 +1,66 @@
-# dis-bioacoustics
+# bioacoustics-research
 
-Disentangled self-supervised learning for marine novelty detection (FAU DIS).
+This repository contains two projects:
+
+1. **DIS** — Disentangled self-supervised learning for marine novelty detection (FAU EEL 6930 Directed Independent Study, Advisor: Prof. Ali K. Ibrahim)
+2. **CV** — Benchmarking object detectors for North Atlantic right whale upcall detection on spectrograms (FAU CAP 6415-001 Computer Vision, Instructor: Dr. Velibor Adzic)
+
+---
+
+## DIS: Disentangled SSL for Marine Novelty Detection
 
 **Research question.** Does a self-supervised encoder trained to separate *what made a
 sound* (biology) from *how it was recorded* (site, hydrophone, gain) detect **unknown**
 marine sounds, and hold up at **unseen sites**, better than (a) Google's Perch 2.0 and
 (b) a plain single-embedding SimCLR encoder?
 
-See [`CLAUDE.md`](./CLAUDE.md) for the full project spec. This is the authoritative
-source for structure, data contracts, and what to build when.
+**Paper:** [`paper/dis-report/dis_report_formatted.pdf`](paper/dis-report/dis_report_formatted.pdf)
 
-## Setup
+**Slides:** [`dis-submission/Hans_DIS_Slides.pdf`](dis-submission/Hans_DIS_Slides.pdf)
+
+**Walkthrough video:** _coming soon_
+
+**Key results (branch: `paper`):**
+
+| Model | Near-AUROC | Far-AUROC | FPR@95 | Provider leakage |
+|---|---|---|---|---|
+| Perch 2.0 | 0.556 | **0.627** | 0.823 | **0.710** |
+| SimCLR ep150 | **0.637** | 0.547 | 0.865 | 0.798 |
+| BioSite h_bio | 0.542 | 0.465 | 0.932 | 0.990 |
+| BioSite h_site | 0.580 | 0.543 | 0.896 | 0.993 |
+
+See [`CLAUDE.md`](./CLAUDE.md) for the full project spec.
+
+---
+
+## CV: Right Whale Upcall Detection (CAP 6415-001)
+
+Benchmarks five detector families — classical, YOLOv8n, Faster R-CNN, RT-DETR, and Grounding DINO — on DCLDE 2013 Stellwagen Bank spectrograms. Includes TensorRT FP16 latency benchmarks and a JPEG compression vs. mAP experiment.
+
+**Paper (TMLR format):** [`paper/cv-report/tmlr/main.pdf`](paper/cv-report/tmlr/main.pdf)
+
+**Slides:** [`cap6415-finalproject-shans/Hans_CAP6415_Slides.pdf`](cap6415-finalproject-shans/Hans_CAP6415_Slides.pdf)
+
+**Walkthrough video:** _coming soon_
+
+**Code:** `src/whaledet/` · **Configs:** `configs/cv/` · **Scripts:** `scripts/cv/` · **Results:** `outputs/cv/`
+
+**Key results:**
+
+| Model | mAP@50 | Recall | Notes |
+|---|---|---|---|
+| Classical | 0.015 | 0.021 | No-learning lower bound |
+| YOLOv8n | 0.630 | 0.612 | Best mAP@50:95 (0.437) |
+| **Faster R-CNN** | **0.656** | **0.940** | Best overall; highest recall |
+| RT-DETR | 0.607 | 0.631 | 16/30 epochs; best precision (0.684) |
+| GDINO zero-shot | 0.0002 | 0.007 | Domain gap: fails completely |
+| GDINO fine-tuned | 0.579 | 0.897 | 2 epochs; competitive with YOLOv8n |
+
+TRT FP16 latency: **2.43 ms** per tile (10.3× speedup, 4,113× real-time factor on A100).
+
+---
+
+## DIS Setup
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
