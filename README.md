@@ -41,7 +41,7 @@ Benchmarks five detector families — classical, YOLOv8n, Faster R-CNN, RT-DETR,
 
 **Slides:** [`paper/cv-report/Hans_CAP6415_Slides.pdf`](paper/cv-report/Hans_CAP6415_Slides.pdf)
 
-**Walkthrough video:** _coming soon_
+**Walkthrough video:** https://youtu.be/PFHXXtiais0
 
 **Code:** `src/whaledet/` · **Configs:** `configs/cv/` · **Scripts:** `scripts/cv/` · **Results:** `outputs/cv/`
 
